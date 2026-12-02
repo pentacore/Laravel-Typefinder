@@ -1,3 +1,13 @@
+## [8.7.0](https://github.com/pentacore/Laravel-Typefinder/compare/v8.6.0...v8.7.0) (2026-12-02)
+
+### Features
+
+* declare several broadcast channels on #[TypefinderBroadcast] and prefill model properties in channel names ([#251](https://github.com/pentacore/Laravel-Typefinder/issues/251)) ([5db860e](https://github.com/pentacore/Laravel-Typefinder/commit/5db860e6b74528060c60e6a61e1e383f841817dc))
+
+### Bug Fixes
+
+* let command: false disable the Vite dev watcher and skip it under Vitest ([#252](https://github.com/pentacore/Laravel-Typefinder/issues/252)) ([0e85bb5](https://github.com/pentacore/Laravel-Typefinder/commit/0e85bb51bb64bd162f521ad3976f718afb541c1c))
+
 ## [8.6.0](https://github.com/pentacore/Laravel-Typefinder/compare/v8.5.0...v8.6.0) (2026-11-27)
 
 ### Features
