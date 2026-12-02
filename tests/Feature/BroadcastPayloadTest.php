@@ -23,7 +23,10 @@ use Tests\Fixtures\Broadcasting\ConstructorPayloadEvent;
 use Tests\Fixtures\Broadcasting\DocumentedEvaluablePayloadEvent;
 use Tests\Fixtures\Broadcasting\DocumentedPayloadEvent;
 use Tests\Fixtures\Broadcasting\EdgeTypedPropertiesEvent;
+use Tests\Fixtures\Broadcasting\InvalidChannelTypeEvent;
 use Tests\Fixtures\Broadcasting\LiteralPayloadEvent;
+use Tests\Fixtures\Broadcasting\ModelChannelEvent;
+use Tests\Fixtures\Broadcasting\MultiChannelAttributeEvent;
 use Tests\Fixtures\Broadcasting\NumericChannelEvent;
 use Tests\Fixtures\Broadcasting\OpaquePayloadEvent;
 use Tests\Fixtures\Broadcasting\ScalarPayloadEvent;
@@ -196,6 +199,37 @@ final class BroadcastPayloadTest extends TestCase
             [['type' => 'private', 'name' => 'party.{partyId}.zone.{zone}']],
             $this->broadcastExtractor->extract(NumericChannelEvent::class)['channels'],
         );
+    }
+
+    public function test_a_model_constructor_property_becomes_a_channel_placeholder(): void
+    {
+        $this->assertSame(
+            [
+                ['type' => 'private', 'name' => 'posts'],
+                ['type' => 'private', 'name' => 'posts.{post}'],
+                ['type' => 'private', 'name' => 'posts.key.{post}'],
+            ],
+            $this->broadcastExtractor->extract(ModelChannelEvent::class)['channels'],
+        );
+    }
+
+    public function test_the_attribute_declares_every_channel(): void
+    {
+        $this->assertSame(
+            [
+                ['type' => 'private', 'name' => 'admin.attempts'],
+                ['type' => 'private', 'name' => 'admin.attempts.{attempt}'],
+                ['type' => 'presence', 'name' => 'lobby'],
+            ],
+            $this->broadcastExtractor->extract(MultiChannelAttributeEvent::class)['channels'],
+        );
+    }
+
+    public function test_an_unknown_attribute_channel_type_fails_the_event(): void
+    {
+        $this->expectExceptionMessage("channel 'audit' has type 'secret'");
+
+        $this->broadcastExtractor->extract(InvalidChannelTypeEvent::class);
     }
 
     public function test_abstract_events_resources_and_requests_are_not_emittable(): void

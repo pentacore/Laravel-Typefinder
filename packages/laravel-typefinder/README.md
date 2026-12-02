@@ -505,6 +505,12 @@ An event's payload is typed, first match wins, from:
 public function broadcastWith(): array { … }   // → { id: number; status: PostStatus; note?: string }
 ```
 
+Channels come from `broadcastOn()`, called on an instance built without the constructor. When that fails, it runs again with each uninitialized public property filled with a placeholder, so a property used in a channel name gives `{name}`: `'orders.'.$this->orderId` gives `orders.{orderId}`, and for a model property, `'posts.'.$this->post->id` (or its `getKey()` / route key) gives `posts.{post}`. An event whose channels still cannot be resolved, a conditional list for example, declares them on the attribute, `channel` + `channelType` for one, `channels` for several:
+
+```php
+#[TypefinderBroadcast(channels: ['admin.attempts' => 'private', 'admin.attempts.{attempt}' => 'private'])]
+```
+
 ### Helpers (always emitted)
 
 `helpers.d.ts` ships eleven generic response wrappers that work with *any* generated type:
@@ -570,7 +576,7 @@ All attributes live under `Pentacore\Typefinder\Attributes\`.
 | `#[TypefinderWriteShape(serverFilled, respectMassAssignment, immutableOnUpdate)]` | model | Tune the Create/Update companions. |
 | `#[TypefinderResource(shape / model / omit / extend)]` | `JsonResource` subclass | Declare a resource's TS shape or model extension. Takes precedence over a PHPDoc `@return array{…}` on `toArray()` and the name convention. |
 | `#[TypefinderPage(component, props, optional)]` | controller action method | Map the method to an Inertia page component. Repeatable. |
-| `#[TypefinderBroadcast(payload, as, channel, channelType)]` | broadcast event class | Override reflection for events with dynamic `broadcastOn()`/`broadcastWith()`. |
+| `#[TypefinderBroadcast(payload, as, channel, channelType, channels)]` | broadcast event class | Override reflection for events with dynamic `broadcastOn()`/`broadcastWith()`. |
 | `#[TypefinderCast('T')]` | custom cast class | Declare the TS shape for a cast you own. |
 
 Type values in `TypefinderOverrides`, `TypefinderResource` (`shape` and `extend`), `TypefinderPage` and `TypefinderBroadcast` can be TypeScript strings or class-strings. A model, enum or `JsonResource` class-string resolves to its generated type, with the import added for you, also inside unions and arrays:
