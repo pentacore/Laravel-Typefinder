@@ -89,10 +89,37 @@ describe('typefinder vite plugin – serve mode', () => {
 
         spawnSpy = vi.spyOn(Watcher, 'spawn').mockResolvedValue(fakeWatcher);
         stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+        // These tests run under Vitest themselves; act as a plain `vite dev`.
+        vi.stubEnv('VITEST', '');
     });
 
     afterEach(() => {
         vi.restoreAllMocks();
+        vi.unstubAllEnvs();
+    });
+
+    it('command: false spawns no watcher and runs no regen', async () => {
+        const plugin = hooks(typefinder({ command: false }));
+        plugin.configResolved(resolvedConfig());
+        await plugin.configureServer(fakeServer());
+        await plugin.buildStart();
+        fileEvent('/app/Models/User.php');
+
+        expect(spawnSpy).not.toHaveBeenCalled();
+        expect(fakeWatcher.regen).not.toHaveBeenCalled();
+        expect(stderrSpy).toHaveBeenCalledWith(expect.stringContaining('dev watcher disabled'));
+    });
+
+    it.each(['true', '1'])('VITEST=%s spawns no watcher and runs no regen', async (value) => {
+        vi.stubEnv('VITEST', value);
+        const plugin = hooks(typefinder());
+        plugin.configResolved(resolvedConfig());
+        await plugin.configureServer(fakeServer());
+        await plugin.buildStart();
+        fileEvent('/app/Models/User.php');
+
+        expect(spawnSpy).not.toHaveBeenCalled();
+        expect(fakeWatcher.regen).not.toHaveBeenCalled();
     });
 
     it('spawns watcher on configureServer and runs initial regen on buildStart', async () => {
@@ -512,10 +539,12 @@ describe('typefinder vite plugin – Vue type cache', () => {
         vi.spyOn(Watcher, 'spawn').mockResolvedValue(fakeWatcher);
         vi.spyOn(process.stderr, 'write').mockReturnValue(true);
         mockLoadVue.mockReturnValue(invalidateTypeCache);
+        vi.stubEnv('VITEST', '');
     });
 
     afterEach(() => {
         vi.restoreAllMocks();
+        vi.unstubAllEnvs();
         invalidateTypeCache.mockReset();
         mockLoadVue.mockReset();
         mockLoadVue.mockReturnValue(null);
@@ -773,6 +802,7 @@ describe('typefinder vite plugin – build mode', () => {
 describe('flattenCategoryPaths', () => {
     it('uses only enabled category paths for matching', async () => {
         vi.useFakeTimers();
+        vi.stubEnv('VITEST', '');
 
         const fw = Object.assign(new EventEmitter(), {
             handshake: HANDSHAKE,
@@ -809,5 +839,6 @@ describe('flattenCategoryPaths', () => {
 
         vi.useRealTimers();
         vi.restoreAllMocks();
+        vi.unstubAllEnvs();
     });
 });

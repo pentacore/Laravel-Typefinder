@@ -11,7 +11,11 @@ import { loadVueTypeCacheInvalidator } from './vue';
 const execAsync = promisify(exec);
 
 export interface TypefinderOptions {
-    command?: string;
+    /**
+     * Shell command for the long-lived watcher process in `vite dev`;
+     * `false` disables the watcher and the initial regen there.
+     */
+    command?: string | false;
     buildCommand?: string | false;
     watch?: string[];
     debounceMs?: number;
@@ -40,6 +44,16 @@ export interface TypefinderOptions {
  */
 const skipBuildFromEnv = (): boolean => {
     const value = process.env.TYPEFINDER_SKIP_BUILD?.trim().toLowerCase();
+    return value !== undefined && value !== '' && value !== '0' && value !== 'false';
+};
+
+/**
+ * Whether Vite runs inside Vitest, which starts it in serve mode: the plugin
+ * then neither spawns the watcher nor regenerates, so a test run never
+ * rewrites the generated types or needs PHP and a database (#252).
+ */
+const runningUnderVitest = (): boolean => {
+    const value = process.env.VITEST?.trim().toLowerCase();
     return value !== undefined && value !== '' && value !== '0' && value !== 'false';
 };
 
@@ -155,6 +169,11 @@ export const typefinder = ({
 
         async configureServer(server) {
             if (isBuild) return;
+            if (runningUnderVitest()) return;
+            if (command === false) {
+                log('dev watcher disabled');
+                return;
+            }
 
             mapper = new PathMapper(pathMap);
 

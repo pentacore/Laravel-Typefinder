@@ -98,8 +98,9 @@ class BroadcastExtractor
             ?? $this->broadcastAs($instance)
             ?? $reflectionClass->getShortName();
 
-        if ($attribute?->channel !== null) {
-            $channels = [['type' => $attribute->channelType ?? 'public', 'name' => $attribute->channel]];
+        $declared = $attribute instanceof TypefinderBroadcast ? $this->declaredChannels($attribute, $eventClass) : [];
+        if ($declared !== []) {
+            $channels = $declared;
         } else {
             $channels = $this->resolveChannels($instance);
             if ($channels === null) {
@@ -194,6 +195,36 @@ class BroadcastExtractor
         return $results;
     }
 
+    /**
+     * The channels `#[TypefinderBroadcast]` declares: `channel` with its
+     * `channelType`, then every entry of `channels`.
+     *
+     * @return list<array{type: string, name: string}>
+     */
+    private function declaredChannels(TypefinderBroadcast $attribute, string $eventClass): array
+    {
+        $declared = $attribute->channels;
+        if ($attribute->channel !== null) {
+            $declared = [$attribute->channel => $attribute->channelType ?? 'public'] + $declared;
+        }
+
+        $channels = [];
+        foreach ($declared as $name => $type) {
+            if (! in_array($type, ['public', 'private', 'presence'], true)) {
+                throw new RuntimeException(sprintf(
+                    "#[TypefinderBroadcast] on %s: channel '%s' has type '%s'; use 'public', 'private' or 'presence'.",
+                    $eventClass,
+                    $name,
+                    $type,
+                ));
+            }
+
+            $channels[] = ['type' => $type, 'name' => (string) $name];
+        }
+
+        return $channels;
+    }
+
     protected function getAttribute(ReflectionClass $reflectionClass): ?TypefinderBroadcast
     {
         $attrs = $reflectionClass->getAttributes(TypefinderBroadcast::class, ReflectionAttribute::IS_INSTANCEOF);
@@ -254,7 +285,7 @@ class BroadcastExtractor
 
     private const string NO_SENTINEL = "\0__typefinder_no_sentinel__\0";
 
-    protected function sentinelFor(ReflectionProperty $reflectionProperty): null|string|array|int|float|false
+    protected function sentinelFor(ReflectionProperty $reflectionProperty): null|string|array|int|float|false|Model
     {
         $type = $reflectionProperty->getType();
         if (! $type instanceof ReflectionNamedType) {
@@ -263,13 +294,38 @@ class BroadcastExtractor
 
         $name = $type->getName();
 
-        return match ($name) {
-            'string' => '{'.$reflectionProperty->getName().'}',
-            'int', 'float' => $this->intSentinel($reflectionProperty->getName(), $name),
-            'bool' => false,
-            'array' => [],
+        return match (true) {
+            $name === 'string' => '{'.$reflectionProperty->getName().'}',
+            $name === 'int', $name === 'float' => $this->intSentinel($reflectionProperty->getName(), $name),
+            $name === 'bool' => false,
+            $name === 'array' => [],
+            is_subclass_of($name, Model::class) => $this->modelSentinel($name, $reflectionProperty->getName()),
             default => $type->allowsNull() ? null : self::NO_SENTINEL,
         };
+    }
+
+    /**
+     * A model whose key and route key give `{name}` in a channel name, so
+     * `'posts.'.$this->post->id` reads `posts.{post}` (#251).
+     *
+     * @param  class-string<Model>  $class
+     */
+    private function modelSentinel(string $class, string $property): Model|string
+    {
+        try {
+            $model = new $class;
+            $placeholder = $model->getKeyType() === 'string'
+                ? '{'.$property.'}'
+                : $this->intSentinel($property, 'int');
+            $model->setRawAttributes([
+                $model->getKeyName() => $placeholder,
+                $model->getRouteKeyName() => $placeholder,
+            ]);
+        } catch (Throwable) {
+            return self::NO_SENTINEL;
+        }
+
+        return $model;
     }
 
     /**

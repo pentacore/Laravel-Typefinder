@@ -38,8 +38,14 @@ use Attribute;
  * class OrderShipped implements \Illuminate\Contracts\Broadcasting\ShouldBroadcast { … }
  * </pre>
  *
+ * An event on several channels lists them all in `$channels`, name → type:
+ * <pre>
+ * #[TypefinderBroadcast(channels: ['admin.attempts' => 'private', 'admin.attempts.{attempt}' => 'private'])]
+ * </pre>
+ *
  * Generation is opt-in via `config('typefinder.broadcasting.enabled')`.
- * When `$channel` is set, `$channelType` is required. Two events with the
+ * When `$channel` is set, `$channelType` is required. `$channel` and
+ * `$channels` may be combined; either replaces what `broadcastOn()` gives. Two events with the
  * same broadcast name cause the generator to fail, whatever their channels.
  */
 #[Attribute(Attribute::TARGET_CLASS)]
@@ -56,11 +62,14 @@ final readonly class TypefinderBroadcast
      *                            Pattern parameters like `{orderId}` pass through verbatim.
      * @param  ?string  $channelType  One of `'public'`, `'private'`, `'presence'`.
      *                                Required when `$channel` is set.
+     * @param  array<string, string>  $channels  Channel name → `'public'`, `'private'` or
+     *                                           `'presence'`, for an event on several channels.
      */
     public function __construct(
         public array $payload = [],
         public ?string $as = null,
         public ?string $channel = null,
         public ?string $channelType = null,
+        public array $channels = [],
     ) {}
 }
