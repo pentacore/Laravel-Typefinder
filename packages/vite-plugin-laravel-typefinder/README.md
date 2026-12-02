@@ -57,7 +57,8 @@ All options are optional. Defaults work for a standard Laravel project with `php
 ```ts
 typefinder({
     // Shell command for the long-lived watcher process.
-    // Override for Sail/Herd/Docker.
+    // Override for Sail/Herd/Docker. Set to `false` to run no watcher
+    // and no regeneration in `vite dev`.
     command: 'php artisan typefinder:watch',
 
     // Shell command used in `vite build` (one-shot, no watcher).
@@ -139,6 +140,8 @@ Creating, editing or deleting a migration triggers a full regeneration. The sche
 Warnings and per-file failures of every regeneration, the initial one included, are written to stderr. A regeneration that gets no answer within `regenTimeoutMs` is reported as failed and the next one is sent.
 
 **Production (`vite build`):** No watcher. The plugin runs `typefinder:generate --json` once in `buildStart`, prints its warnings, and fails the build on non-zero exit with the generator's error. Set `buildCommand: false`, or the `TYPEFINDER_SKIP_BUILD` environment variable, to skip generation entirely.
+
+**Vitest:** Vitest starts Vite in serve mode, but the plugin does nothing while `VITEST` is set: it spawns no watcher and regenerates nothing, so a test run never rewrites the generated types and needs neither PHP nor a database. The plugin can stay in a `vite.config.ts` that Vitest shares.
 
 ### Builds without a database (Docker, CI)
 
