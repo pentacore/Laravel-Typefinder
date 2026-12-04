@@ -24,6 +24,9 @@ class StoreArrayRulesRequest extends FormRequest
             'options' => ['sometimes', 'nullable', 'array'],
             'payload' => 'required|array',
             'ids' => ['required', 'list'],
+            // `list` narrows `array` to a list, whichever comes first (#255).
+            'path' => ['nullable', 'array', 'list'],
+            'segments' => 'list|array',
             'contact' => 'array:name,email',
             'headers' => ['array:content-type,accept'],
             'filters' => [Rule::array()],
