@@ -975,6 +975,11 @@ class RequestExtractor
             $ruleName = explode(':', $rule)[0];
 
             if (isset(self::PRIMITIVE_RULES[$ruleName])) {
+                // `list` lets only a list through, so it narrows `array` wherever it sits (#255).
+                if ($ruleName === 'array' && in_array('list', $rules, true)) {
+                    return self::LIST_TYPE;
+                }
+
                 return self::PRIMITIVE_RULES[$ruleName];
             }
 
