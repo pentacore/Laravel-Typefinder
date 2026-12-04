@@ -38,6 +38,8 @@ final class ArrayRuleTypesTest extends TestCase
         yield 'sometimes|nullable|array' => ['options', self::ARRAY_OR_RECORD];
         yield 'required|array' => ['payload', self::ARRAY_OR_RECORD];
         yield 'list' => ['ids', 'unknown[]'];
+        yield 'array with list (#255)' => ['path', 'unknown[]'];
+        yield 'list before array (#255)' => ['segments', 'unknown[]'];
         yield 'array:name,email' => ['contact', '{ name?: unknown; email?: unknown }'];
         yield 'array keys that are not identifiers' => ['headers', "{ 'content-type'?: unknown; accept?: unknown }"];
         yield 'Rule::array()' => ['filters', self::ARRAY_OR_RECORD];
