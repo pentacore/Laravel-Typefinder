@@ -1,3 +1,13 @@
+## [8.7.1](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.0...v8.7.1) (2026-12-04)
+
+### Bug Fixes
+
+* let the list rule narrow an array field to a list ([#255](https://github.com/pentacore/Laravel-Typefinder/issues/255)) ([4f8999e](https://github.com/pentacore/Laravel-Typefinder/commit/4f8999e51a7b8a9e973fff139352c44009d43cd9))
+
+### Dependencies and Other Build Updates
+
+* hold phpstan at 2.3.x until rector supports phpstan 2.4 ([0c2aa4d](https://github.com/pentacore/Laravel-Typefinder/commit/0c2aa4d9d78b57cc13dbfb83e25c42caee1d57c1))
+
 ## [8.7.0](https://github.com/pentacore/Laravel-Typefinder/compare/v8.6.0...v8.7.0) (2026-12-02)
 
 ### Features
