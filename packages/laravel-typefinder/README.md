@@ -228,17 +228,22 @@ export type StorePostRequest = {
 
 `Rule::enum(PostStatus::class)` is the enum's type. Narrowed with `->only([...])` or `->except([...])` it is the same subset the rule accepts: `Extract<PostStatus, 'draft' | 'published'>` or `Exclude<PostStatus, 'archived'>`.
 
-`Rule::in([...])` and `in:a,b` give a union of the listed values: `'a' | 'b'`, or `1 | 2` on a numeric field (`integer`, `numeric`, …). `Rule::in()` keeps the values' own types (`Rule::in([1, 2])` is `1 | 2`, `Rule::in([true, false])` is `boolean`, the cases of one backed enum are that enum narrowed with `Extract<>`). On an `array` field they type the items: `('a' | 'b')[]`. Like `Rule::enum()`, they narrow the field wherever they sit in the rule list, so `['string', Rule::in([...])]` and `[Rule::in([...]), 'string']` give the same type.
+`Rule::in([...])` and `in:a,b` give a union of the listed values: `'a' | 'b'`, or `1 | 2` on a numeric field (`integer`, `numeric`, …). `Rule::in()` keeps the values' own types (`Rule::in([1, 2])` is `1 | 2`, `Rule::in([true, false])` is `boolean`, the cases of one backed enum are that enum narrowed with `Extract<>`). On the `.*` items of an array they type the items: `('a' | 'b')[]`. Like `Rule::enum()`, they narrow the field wherever they sit in the rule list, so `['string', Rule::in([...])]` and `[Rule::in([...]), 'string']` give the same type.
 
-Dotted rule names nest to any depth, and a `*` segment means "array of":
+Dotted rule names nest to any depth, and a `*` segment types every item of an array:
 
 ```php
 'request' => ['required', 'array'],
-'request.headers' => ['sometimes', 'array'],
+'request.headers' => ['sometimes', 'list'],
 'request.headers.*.name' => ['required', 'string'],
 'request.headers.*.value' => ['nullable', 'string'],
 'tags.*' => ['string'],
 'matrix.*.*' => ['integer'],
+/** @var array<string, string|null> */
+'labels' => ['required', 'array'],
+'labels.*' => ['nullable', 'string'],
+'cells' => ['required', 'array'],
+'cells.*' => ['integer'],
 ```
 
 ```typescript
@@ -251,8 +256,12 @@ export type StoreWebhookRequest = {
   };
   tags?: string[];
   matrix?: number[][];
+  labels: Record<string, string | null>;
+  cells: number[] | Record<string, number>;
 };
 ```
+
+- An `array` rule (without `list`) accepts a list or an object with string keys, so a key with `array` and `.*` rules is either: `number[] | Record<string, number>`. A `@var` PHPDoc on the key picks one: `array<string, V>` is a map (`Record<string, …>`), `list<V>` or `array<int, V>` a list. The `.*` rules still type the items; the `@var` only picks the container. `list`, or no rule of its own (`tags.*` without `tags`), is a list.
 
 - A parent with no rule of its own (`address.city` without `address`) is still emitted. It is required when one of its keys is.
 - `nullable` on a `.*` item makes the items nullable: `(string | null)[]`, `({ a: string } | null)[]`.

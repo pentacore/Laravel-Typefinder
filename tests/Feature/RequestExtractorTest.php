@@ -58,7 +58,7 @@ final class RequestExtractorTest extends TestCase
         $result = $this->requestExtractor->extract(StorePostRequest::class);
         $field = $this->findField($result, 'tags');
 
-        $this->assertSame('string[]', $field['type']);
+        $this->assertSame('string[] | Record<string, string>', $field['type']);
         $this->assertFalse($field['required']);
         $this->assertTrue($field['nullable']);
     }
@@ -208,7 +208,7 @@ final class RequestExtractorTest extends TestCase
         $result = $this->requestExtractor->extract(StoreScheduleRequest::class);
         $field = $this->findField($result, 'tags');
 
-        $this->assertSame('string[]', $field['type']);
+        $this->assertSame('string[] | Record<string, string>', $field['type']);
         $this->assertFalse($field['required']);
     }
 
@@ -218,7 +218,7 @@ final class RequestExtractorTest extends TestCase
         $field = $this->findField($result, 'matrix');
 
         // matrix.*.* => integer: each `*` is one array level, never a bare `*` key.
-        $this->assertSame('number[][]', $field['type']);
+        $this->assertSame('number[][] | Record<string, number[]>', $field['type']);
     }
 
     /**

@@ -105,17 +105,19 @@ final class RequestRuleTypesTest extends TestCase
               when?: number;
               when2?: number | string | null;
               both: string;
-              lines: number[];
+              lines: number[] | Record<string, number>;
               rows: {
                 qty: number;
-              }[];
+              }[] | Record<string, {
+                qty: number;
+              }>;
               a: unknown;
               pin: string;
               count: number;
-              items?: (string | null)[];
+              items?: (string | null)[] | Record<string, string | null>;
               broken_when?: unknown;
               many?: string;
-              broken_each?: unknown[];
+              broken_each?: unknown[] | Record<string, unknown>;
             };
 
             TS);
