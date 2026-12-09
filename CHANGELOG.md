@@ -1,3 +1,9 @@
+## [8.7.3](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.2...v8.7.3) (2026-12-09)
+
+### Bug Fixes
+
+* type array rules with .* items as a list or a string-keyed map, and honour a [@var](https://github.com/var) on the key ([8c28afc](https://github.com/pentacore/Laravel-Typefinder/commit/8c28afcbef0d82140a0642547b91acaea857a9c8))
+
 ## [8.7.2](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.1...v8.7.2) (2026-12-09)
 
 ### Bug Fixes
