@@ -52,14 +52,18 @@ final class RequestShapesTest extends TestCase
             import type { PostStatus } from '../enums';
 
             export type NestedShapesRequest = {
-              tags: (string | null)[];
-              states?: (PostStatus | null)[];
+              tags: (string | null)[] | Record<string, string | null>;
+              states?: (PostStatus | null)[] | Record<string, PostStatus | null>;
               objs: ({
                 a: string;
-              } | null)[];
+              } | null)[] | Record<string, {
+                a: string;
+              } | null>;
               grid?: ({
                 v?: number;
-              } | null)[][];
+              } | null)[][] | Record<string, ({
+                v?: number;
+              } | null)[]>;
               g: {
                 anime?: {
                   notes: string;
@@ -72,8 +76,8 @@ final class RequestShapesTest extends TestCase
                 };
               };
               l: {
-                anime?: string[] | null;
-                tv: string[];
+                anime?: string[] | Record<string, string> | null;
+                tv: string[] | Record<string, string>;
               };
               pick: {
                 provider: string;
@@ -88,8 +92,8 @@ final class RequestShapesTest extends TestCase
     {
         $output = new TypeScriptRenderer()->renderRequest(new RequestExtractor()->extract(NestedShapesRequest::class), [], true);
 
-        $this->assertStringContainsString('  objs: (NestedShapesRequestObjs | null)[];', $output);
-        $this->assertStringContainsString('  grid?: (NestedShapesRequestGrid | null)[][];', $output);
+        $this->assertStringContainsString('  objs: (NestedShapesRequestObjs | null)[] | Record<string, NestedShapesRequestObjs | null>;', $output);
+        $this->assertStringContainsString('  grid?: (NestedShapesRequestGrid | null)[][] | Record<string, (NestedShapesRequestGrid | null)[]>;', $output);
     }
 
     public function test_overrides_add_keys_and_reach_nested_keys(): void
@@ -102,7 +106,10 @@ final class RequestShapesTest extends TestCase
               lines: {
                 qty: number;
                 sku: Sku;
-              }[];
+              }[] | Record<string, {
+                qty: number;
+                sku: Sku;
+              }>;
               extra: string;
               meta: {
                 source: 'web' | 'api';

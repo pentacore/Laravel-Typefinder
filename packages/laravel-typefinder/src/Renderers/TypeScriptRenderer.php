@@ -790,6 +790,10 @@ TS;
                 return (str_contains($itemType, ' | ') ? '('.$itemType.')' : $itemType).'[]';
             }
 
+            if (array_key_exists('recordOf', $type)) {
+                return 'Record<string, '.$this->resolveTypeString($type['recordOf'], false, $allEnums, $imports, $fromDir, $selfFqcn, $allModels).'>';
+            }
+
             if (isset($type['in'])) {
                 // Numbers are the values of an `in` rule on a numeric field.
                 $values = array_map(fn (int|float|string $v): string => is_string($v) ? self::stringLiteral($v) : (string) $v, $type['in']);
@@ -990,13 +994,15 @@ TS;
 
         // `items.*.*.name` is an array of arrays of objects; `nullableItems`
         // says, from the outer array in, which may hold null: `({ … } | null)[]`.
+        // `container` says whether the outer one is a list, a map with string
+        // keys or either (#259): `{ … }[] | Record<string, { … }>`.
         $depth = $isObjectArray ? max(1, (int) ($field['arrayDepth'] ?? 1)) : 0;
         $nullableItems = $field['nullableItems'] ?? array_fill(0, $depth, false);
-        $arrayPrefix = str_repeat('(', count(array_filter($nullableItems)));
-        $arraySuffix = '';
-        foreach (array_reverse($nullableItems) as $nullableItem) {
-            $arraySuffix .= ($nullableItem ? ' | null)' : '').'[]';
-        }
+        $wrappers = match ($isObjectArray ? $field['container'] ?? 'list' : 'list') {
+            'map' => [$this->containerWrapper($nullableItems, true)],
+            'both' => [$this->containerWrapper($nullableItems, false), $this->containerWrapper($nullableItems, true)],
+            default => [$this->containerWrapper($nullableItems, false)],
+        };
 
         if ($extractNested) {
             $nestedName = $this->nestedTypeName($typeName, (string) $field['name'], $extractedTypes);
@@ -1009,17 +1015,56 @@ TS;
             }
 
             $extractedTypes[$nestedName] = "export type {$nestedName} = {\n".implode("\n", $nestedLines)."\n};";
-            $lines[] = sprintf('%s%s%s: %s;', $prefix, $key, $optional, self::appendNullable($arrayPrefix.$nestedName.$arraySuffix, $nullable));
+            $typeStr = implode(' | ', array_map(static fn (array $wrapper): string => $wrapper[0].$nestedName.$wrapper[1], $wrappers));
+            $lines[] = sprintf('%s%s%s: %s;', $prefix, $key, $optional, self::appendNullable($typeStr, $nullable));
 
             return;
         }
 
-        $lines[] = sprintf('%s%s%s: %s{', $prefix, $key, $optional, $arrayPrefix);
+        $childLines = [];
         foreach ($field['children'] as $child) {
-            $this->renderRequestField($child, $typeName, $allEnums, $imports, $lines, $extractedTypes, false, $indent + 1);
+            $this->renderRequestField($child, $typeName, $allEnums, $imports, $childLines, $extractedTypes, false, $indent + 1);
         }
 
-        $lines[] = sprintf('%s}%s%s;', $prefix, $arraySuffix, $nullable ? ' | null' : '');
+        // Either container repeats the inline object.
+        $close = '';
+        foreach ($wrappers as $index => [$open, $suffix]) {
+            $lines[] = $index === 0
+                ? sprintf('%s%s%s: %s{', $prefix, $key, $optional, $open)
+                : sprintf('%s}%s | %s{', $prefix, $close, $open);
+            array_push($lines, ...$childLines);
+            $close = $suffix;
+        }
+
+        $lines[] = sprintf('%s}%s%s;', $prefix, $close, $nullable ? ' | null' : '');
+    }
+
+    /**
+     * The text before and after an object type that wraps it in its arrays,
+     * from the outer one in, each holding null when `nullableItems` says so:
+     * `({ … } | null)[]`, or with the outer one a map, `Record<string, { … }[]>`.
+     *
+     * @param  list<bool>  $nullableItems
+     * @return array{string, string}
+     */
+    protected function containerWrapper(array $nullableItems, bool $outerIsMap): array
+    {
+        $open = '';
+        $close = '';
+
+        foreach (array_reverse($nullableItems, true) as $level => $nullableItem) {
+            if ($level === 0 && $outerIsMap) {
+                $open = 'Record<string, '.$open;
+                $close .= ($nullableItem ? ' | null' : '').'>';
+
+                continue;
+            }
+
+            $open = ($nullableItem ? '(' : '').$open;
+            $close .= ($nullableItem ? ' | null)' : '').'[]';
+        }
+
+        return [$open, $close];
     }
 
     /**

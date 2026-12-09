@@ -43,7 +43,7 @@ final class EnumSubsetRuleTest extends TestCase
               whole: PostStatus;
               maybe?: Exclude<PostStatus, 'draft'> | null;
               collected: Extract<PostStatus, 'archived'>;
-              list: (Extract<PostStatus, 'draft' | 'published'>)[];
+              list: (Extract<PostStatus, 'draft' | 'published'>)[] | Record<string, Extract<PostStatus, 'draft' | 'published'>>;
               priority: Extract<Issue117Priority, 1 | 3>;
               pure: Issue117Suit;
             };
