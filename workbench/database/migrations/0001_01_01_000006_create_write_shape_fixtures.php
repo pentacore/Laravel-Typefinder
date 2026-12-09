@@ -22,6 +22,13 @@ return new class extends Migration
             $table->timestamps();
         });
 
+        Schema::create('gadgets', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->unsignedBigInteger('owner_id');
+            $table->timestamps();
+        });
+
         Schema::create('invoices', function (Blueprint $table) {
             $table->id();
             $table->string('reference');
@@ -35,6 +42,7 @@ return new class extends Migration
     {
         Schema::dropIfExists('articles');
         Schema::dropIfExists('products');
+        Schema::dropIfExists('gadgets');
         Schema::dropIfExists('invoices');
     }
 };

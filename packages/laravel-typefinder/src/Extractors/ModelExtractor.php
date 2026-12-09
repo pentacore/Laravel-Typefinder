@@ -579,7 +579,14 @@ class ModelExtractor
             return array_values(array_filter($columns, fn (array $c): bool => in_array($c['name'], $fillable, true)));
         }
 
+        // `$guarded = false` (Passport's models) means nothing is guarded (#260);
+        // getGuarded() returns it as is, despite its `array<string>` PHPDoc.
+        /** @var array<string>|false $guarded */
         $guarded = $model->getGuarded();
+        if ($guarded === false) {
+            return $columns;
+        }
+
         if ($guarded === ['*']) {
             return [];
         }
