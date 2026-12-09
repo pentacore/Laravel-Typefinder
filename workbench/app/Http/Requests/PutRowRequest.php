@@ -37,6 +37,11 @@ class PutRowRequest extends FormRequest
             'cells' => ['required', 'array'],
             'cells.*' => ['nullable', 'string'],
 
+            // A `@var` without a key type picks neither.
+            /** @var array<string> */
+            'codes' => ['array'],
+            'codes.*' => ['string'],
+
             'positions' => ['required', 'array', 'list'],
             'positions.*' => ['integer'],
 

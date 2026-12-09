@@ -29,6 +29,9 @@ final class KeyedWildcardItemsTest extends TestCase
         yield 'array without @var is either' => [
             'cells', false, "  cells: (string | null)[] | Record<string, string | null>;\n",
         ];
+        yield '@var array<V> without a key type is either' => [
+            'codes', false, "  codes?: string[] | Record<string, string>;\n",
+        ];
         yield 'list is a list' => ['positions', false, "  positions: number[];\n"];
         yield 'object items, @var array<string, V>, inline' => [
             'columns', false, "  columns: Record<string, {\n    label: string;\n  }>;\n",
