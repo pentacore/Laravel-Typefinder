@@ -8,6 +8,7 @@ use App\Enums\PostStatus;
 use App\Models\Article;
 use App\Models\Category;
 use App\Models\Comment;
+use App\Models\Gadget;
 use App\Models\Invoice;
 use App\Models\Post;
 use App\Models\Product;
@@ -146,8 +147,9 @@ final class ModelExtractorTest extends TestCase
         $this->assertContains('Quest', $names);
         $this->assertContains('Category', $names);
         $this->assertContains('Attachment', $names);
+        $this->assertContains('Gadget', $names);
         $this->assertNotContains('LegacyModel', $names);
-        $this->assertCount(12, $results);
+        $this->assertCount(13, $results);
     }
 
     public function test_include_relationships_false_emits_no_relationship_fields(): void
@@ -538,6 +540,15 @@ final class ModelExtractorTest extends TestCase
 
         $this->assertContains('name', $names);
         $this->assertNotContains('owner_id', $names);
+    }
+
+    public function test_extract_assignable_columns_treats_guarded_false_as_nothing_guarded(): void
+    {
+        $result = $this->modelExtractor->extract(Gadget::class);
+        $names = array_map(fn (array $c) => $c['name'], $result['assignable_columns']);
+
+        $this->assertContains('name', $names);
+        $this->assertContains('owner_id', $names);
     }
 
     public function test_extract_assignable_columns_ignores_mass_assignment_when_disabled(): void
