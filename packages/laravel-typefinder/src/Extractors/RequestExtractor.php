@@ -26,8 +26,11 @@ use Pentacore\Typefinder\Analysis\RequestStateBranches;
 use Pentacore\Typefinder\Attributes\TypefinderIgnore;
 use Pentacore\Typefinder\Attributes\TypefinderOverrides;
 use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
+use Pentacore\Typefinder\Resolvers\PhpDocReader;
 use Pentacore\Typefinder\Support\ClassDiscovery;
 use Pentacore\Typefinder\Support\NullSafeProxy;
+use PHPStan\PhpDocParser\Ast\Type\GenericTypeNode;
+use PHPStan\PhpDocParser\Ast\Type\IdentifierTypeNode;
 use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionProperty;
@@ -157,6 +160,14 @@ class RequestExtractor
     protected array $confirmations = [];
 
     /**
+     * The container a rule key's `@var` PHPDoc declares (#259): `map` for
+     * `array<string, …>`, `list` for `list<…>` or `array<int, …>`.
+     *
+     * @var array<string, 'map'|'list'>
+     */
+    protected array $declaredContainers = [];
+
+    /**
      * Extract type information from a single FormRequest class.
      *
      * @param  class-string<FormRequest>  $requestClass
@@ -189,6 +200,7 @@ class RequestExtractor
         }
 
         $overrides = $this->getTypeOverrides($reflectionClass);
+        $this->declaredContainers = $this->declaredContainers($reflectionClass);
 
         // Declaring the fields with #[TypefinderOverrides] is the remedy, so it acknowledges the warning (#233).
         $branchReads = RequestStateBranches::in($reflectionClass);
@@ -222,6 +234,47 @@ class RequestExtractor
         }
 
         return $result;
+    }
+
+    /**
+     * The container each rule key's `@var` PHPDoc declares, for keys whose
+     * `.*` rules type the items: `array<string, V>` is a map, `list<V>` and
+     * `array<int, V>` a list. Any other `@var` declares neither.
+     *
+     * @param  ReflectionClass<FormRequest>  $reflectionClass
+     * @return array<string, 'map'|'list'>
+     */
+    protected function declaredContainers(ReflectionClass $reflectionClass): array
+    {
+        $reader = new PhpDocReader(static function (string $message): void {});
+        $containers = [];
+
+        foreach (QueryRuleKeys::docs($reflectionClass->getName()) as $key => $doc) {
+            $type = $reader->parseDoc($doc)?->getVarTagValues()[0]->type ?? null;
+
+            if (! $type instanceof GenericTypeNode) {
+                continue;
+            }
+
+            $name = strtolower($type->type->name);
+            $keyType = count($type->genericTypes) === 2 && $type->genericTypes[0] instanceof IdentifierTypeNode
+                ? strtolower($type->genericTypes[0]->name)
+                : null;
+
+            $container = match (true) {
+                in_array($name, ['list', 'non-empty-list'], true) => 'list',
+                ! in_array($name, ['array', 'non-empty-array'], true) => null,
+                in_array($keyType, ['string', 'non-empty-string'], true) => 'map',
+                in_array($keyType, ['int', 'positive-int', 'non-negative-int'], true) => 'list',
+                default => null,
+            };
+
+            if ($container !== null) {
+                $containers[$key] = $container;
+            }
+        }
+
+        return $containers;
     }
 
     /**
@@ -551,7 +604,7 @@ class RequestExtractor
      *
      * @param  array{rules: ?list<mixed>, children: array<array-key, array>, override?: string, optionalOverride?: true}  $node
      * @param  string  $path  dotted rule name of the node, for warnings
-     * @return array{name: string, type: mixed, required: bool, nullable: bool, children?: list<array>, arrayDepth?: int}
+     * @return array{name: string, type: mixed, required: bool, nullable: bool, children?: list<array>, arrayDepth?: int, nullableItems?: list<bool>, container?: 'map'|'both'}
      */
     protected function buildField(string $segment, array $node, string $path): array
     {
@@ -592,6 +645,10 @@ class RequestExtractor
 
         if (in_array(true, $shape['nullableItems'] ?? [], true)) {
             $field['nullableItems'] = $shape['nullableItems'];
+        }
+
+        if (isset($shape['container'])) {
+            $field['container'] = $shape['container'];
         }
 
         return $field;
@@ -640,10 +697,11 @@ class RequestExtractor
      *
      * Returns a plain type, or `object` / `object-array` with `children`.
      * `arrayDepth` counts the array levels around an `object-array`
-     * (`items.*.*.name` is 2).
+     * (`items.*.*.name` is 2); `container` says whether the outer one is a
+     * map with string keys (`map`) or either (`both`), not a list (#259).
      *
      * @param  array{rules: ?list<mixed>, children: array<array-key, array>, override?: string, optionalOverride?: true}  $node
-     * @return array{type: mixed, children?: list<array>, arrayDepth?: int}
+     * @return array{type: mixed, children?: list<array>, arrayDepth?: int, nullableItems?: list<bool>, container?: 'map'|'both'}
      */
     protected function resolveShape(array $node, string $path): array
     {
@@ -716,6 +774,7 @@ class RequestExtractor
 
         $item = $this->resolveShape($wildcard, $path.'.*');
         $itemNullable = $wildcard['rules'] !== null && $this->isNullable($wildcard['rules']);
+        $container = $this->container($path, $rules);
 
         if (isset($item['children'])) {
             $depth = ($item['arrayDepth'] ?? 0) + 1;
@@ -726,14 +785,46 @@ class RequestExtractor
                 'arrayDepth' => $depth,
                 // Whether the items are nullable, from the outer array in.
                 'nullableItems' => [$itemNullable, ...($item['nullableItems'] ?? array_fill(0, $depth - 1, false))],
-            ];
+            ] + ($container === 'list' ? [] : ['container' => $container]);
         }
 
         if ($itemNullable) {
             $item['type'] = is_string($item['type']) ? $item['type'].' | null' : ['anyOf' => [$item['type'], 'null']];
         }
 
-        return ['type' => $this->arrayOf($item['type'])];
+        return ['type' => match ($container) {
+            'list' => $this->arrayOf($item['type']),
+            'map' => $this->recordOf($item['type']),
+            'both' => is_string($item['type'])
+                ? $this->arrayOf($item['type']).' | '.$this->recordOf($item['type'])
+                : ['anyOf' => [$this->arrayOf($item['type']), $this->recordOf($item['type'])]],
+        }];
+    }
+
+    /**
+     * What a node whose `.*` rules type its items holds: what its key's
+     * `@var` PHPDoc declares; else, when an `array` rule without `list`
+     * lets it through (`array` accepts both, #259), a list or a map with
+     * string keys; else a list.
+     *
+     * @param  list<mixed>  $rules  the node's own rules
+     * @return 'list'|'map'|'both'
+     */
+    protected function container(string $path, array $rules): string
+    {
+        if (isset($this->declaredContainers[$path])) {
+            return $this->declaredContainers[$path];
+        }
+
+        $acceptsMap = array_any(
+            $this->variants($rules),
+            static fn (array $variant): bool => ! in_array('list', $variant, true) && array_any(
+                $variant,
+                static fn (mixed $rule): bool => is_string($rule) && explode(':', $rule)[0] === 'array',
+            ),
+        );
+
+        return $acceptsMap ? 'both' : 'list';
     }
 
     /**
@@ -1019,6 +1110,21 @@ class RequestExtractor
         }
 
         return (str_contains($itemType, ' | ') ? '('.$itemType.')' : $itemType).'[]';
+    }
+
+    /**
+     * Wrap a wildcard item type as a map with string keys. Structured item
+     * types are rendered later, so they are wrapped as `recordOf`.
+     *
+     * @return string|array{recordOf: mixed}
+     */
+    protected function recordOf(mixed $itemType): string|array
+    {
+        if (! is_string($itemType)) {
+            return ['recordOf' => $itemType];
+        }
+
+        return 'Record<string, '.$itemType.'>';
     }
 
     /**

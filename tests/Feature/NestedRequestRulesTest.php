@@ -48,7 +48,10 @@ final class NestedRequestRulesTest extends TestCase
                 headers?: {
                   name: string;
                   value?: string | null;
-                }[];
+                }[] | Record<string, {
+                  name: string;
+                  value?: string | null;
+                }>;
                 meta?: {
                   source: string;
                 };
@@ -58,7 +61,12 @@ final class NestedRequestRulesTest extends TestCase
                 address?: {
                   city: string;
                 };
-              }[];
+              }[] | Record<string, {
+                sku: string;
+                address?: {
+                  city: string;
+                };
+              }>;
             };
 
             TS;
@@ -71,7 +79,7 @@ final class NestedRequestRulesTest extends TestCase
         $expected = <<<'TS'
             export type Issue88ReproRequestRequest = {
               method: string;
-              headers?: Issue88ReproRequestRequestHeaders[];
+              headers?: Issue88ReproRequestRequestHeaders[] | Record<string, Issue88ReproRequestRequestHeaders>;
               meta?: Issue88ReproRequestRequestMeta;
             };
 
@@ -95,7 +103,7 @@ final class NestedRequestRulesTest extends TestCase
 
             export type Issue88ReproRequest = {
               request: Issue88ReproRequestRequest;
-              items: Issue88ReproRequestItems[];
+              items: Issue88ReproRequestItems[] | Record<string, Issue88ReproRequestItems>;
             };
 
             TS;
@@ -143,7 +151,10 @@ final class NestedRequestRulesTest extends TestCase
                 headers?: {
                   name: string;
                   value?: string | null;
-                }[];
+                }[] | Record<string, {
+                  name: string;
+                  value?: string | null;
+                }>;
                 meta?: {
                   source: string;
                 };
@@ -153,20 +164,31 @@ final class NestedRequestRulesTest extends TestCase
                 address?: {
                   city: string;
                 };
-              }[];
+              }[] | Record<string, {
+                sku: string;
+                address?: {
+                  city: string;
+                };
+              }>;
               order?: {
                 customer: {
                   contacts?: {
-                    phones?: string[];
+                    phones?: string[] | Record<string, string>;
                     kind: 'home' | 'work';
                     status?: PostStatus;
-                  }[] | null;
+                  }[] | Record<string, {
+                    phones?: string[] | Record<string, string>;
+                    kind: 'home' | 'work';
+                    status?: PostStatus;
+                  }> | null;
                 };
               } | null;
-              grid?: number[][];
+              grid?: number[][] | Record<string, number[]>;
               boards: {
                 label: string;
-              }[][];
+              }[][] | Record<string, {
+                label: string;
+              }[]>;
               shipping: {
                 address: {
                   street: string;
@@ -197,11 +219,11 @@ final class NestedRequestRulesTest extends TestCase
             $output,
         );
         $this->assertStringContainsString(
-            "export type StoreNestedRulesRequestOrderCustomer = {\n  contacts?: StoreNestedRulesRequestOrderCustomerContacts[] | null;\n};",
+            "export type StoreNestedRulesRequestOrderCustomer = {\n  contacts?: StoreNestedRulesRequestOrderCustomerContacts[] | Record<string, StoreNestedRulesRequestOrderCustomerContacts> | null;\n};",
             $output,
         );
         $this->assertStringContainsString(
-            "export type StoreNestedRulesRequestOrderCustomerContacts = {\n  phones?: string[];\n  kind: 'home' | 'work';\n  status?: PostStatus;\n};",
+            "export type StoreNestedRulesRequestOrderCustomerContacts = {\n  phones?: string[] | Record<string, string>;\n  kind: 'home' | 'work';\n  status?: PostStatus;\n};",
             $output,
         );
         $this->assertStringContainsString(
@@ -220,10 +242,10 @@ final class NestedRequestRulesTest extends TestCase
         $this->assertStringContainsString(
             "export type StoreNestedRulesRequest = {\n"
             ."  request: StoreNestedRulesRequestRequest;\n"
-            ."  items: StoreNestedRulesRequestItems[];\n"
+            ."  items: StoreNestedRulesRequestItems[] | Record<string, StoreNestedRulesRequestItems>;\n"
             ."  order?: StoreNestedRulesRequestOrder | null;\n"
-            ."  grid?: number[][];\n"
-            ."  boards: StoreNestedRulesRequestBoards[][];\n"
+            ."  grid?: number[][] | Record<string, number[]>;\n"
+            ."  boards: StoreNestedRulesRequestBoards[][] | Record<string, StoreNestedRulesRequestBoards[]>;\n"
             ."  shipping: StoreNestedRulesRequestShipping;\n"
             ."  'http-headers'?: StoreNestedRulesRequestHttpHeaders;\n"
             ."  config?: StoreNestedRulesRequestConfig;\n"
@@ -290,7 +312,7 @@ final class NestedRequestRulesTest extends TestCase
     {
         $result = $this->requestExtractor->extract(StoreNestedRulesRequest::class);
 
-        $this->assertSame('number[][]', $this->findField($result, 'grid')['type']);
+        $this->assertSame('number[][] | Record<string, number[]>', $this->findField($result, 'grid')['type']);
 
         $boards = $this->findField($result, 'boards');
         $this->assertSame('object-array', $boards['type']);
@@ -373,7 +395,7 @@ final class NestedRequestRulesTest extends TestCase
         $mixed = $this->findField($result, 'mixed');
         $this->assertSame('object-array', $mixed['type']);
         $this->assertSame(['sku'], array_column($mixed['children'], 'name'));
-        $this->assertSame('string[]', $this->findChild($this->findField($result, 'deep'), 'inner')['type']);
+        $this->assertSame('string[] | Record<string, string>', $this->findChild($this->findField($result, 'deep'), 'inner')['type']);
 
         $this->assertCount(3, $result['warnings']);
         $this->assertStringContainsString("'*.name'", $result['warnings'][0]);

@@ -50,6 +50,9 @@ use ReflectionMethod;
  *    `X::createFrom($this)->rules()` (any static factory of X),
  *    `app(X::class)->rules()` and `resolve(X::class)->rules()`.
  *
+ * {@see docs()} reads the docblock on each rule key from the same methods,
+ * for the `@var` a key may declare its container with (#259).
+ *
  * Never evaluates anything.
  */
 final class QueryRuleKeys
@@ -62,21 +65,37 @@ final class QueryRuleKeys
      */
     public static function of(ReflectionClass $request): array
     {
-        $found = ['keys' => [], 'unreadable' => 0];
+        $found = ['keys' => [], 'unreadable' => 0, 'docs' => []];
         $seen = [];
 
         self::collect($request, 'rules', $found, $seen);
 
-        $found['keys'] = array_values(array_unique($found['keys']));
+        return ['keys' => array_values(array_unique($found['keys'])), 'unreadable' => $found['unreadable']];
+    }
 
-        return $found;
+    /**
+     * The docblock on each rule key written as a string literal, read from
+     * the same methods as {@see of()} (#259: a `@var` on a key types it).
+     * The first docblock a key has wins.
+     *
+     * @param  class-string  $request
+     * @return array<string, string> docblock text by rule key
+     */
+    public static function docs(string $request): array
+    {
+        $found = ['keys' => [], 'unreadable' => 0, 'docs' => []];
+        $seen = [];
+
+        self::collect(new ReflectionClass($request), 'rules', $found, $seen);
+
+        return $found['docs'];
     }
 
     /**
      * Read the tags in one method, then in the methods it takes rules from.
      *
      * @param  ReflectionClass<object>  $class  the class the method is called on
-     * @param  array{keys: list<string>, unreadable: int}  $found
+     * @param  array{keys: list<string>, unreadable: int, docs: array<string, string>}  $found
      * @param  array<string, true>  $seen  methods already read, so recursion ends
      */
     private static function collect(ReflectionClass $class, string $methodName, array &$found, array &$seen): void
@@ -100,6 +119,10 @@ final class QueryRuleKeys
 
         foreach ($nodeFinder->findInstanceOf($stmts, ArrayItem::class) as $item) {
             $doc = ($item->getDocComment() ?? $item->key?->getDocComment())?->getText();
+
+            if ($doc !== null && $item->key instanceof String_) {
+                $found['docs'][$item->key->value] ??= $doc;
+            }
 
             if ($doc === null || preg_match('/@query\b/', $doc) !== 1) {
                 continue;

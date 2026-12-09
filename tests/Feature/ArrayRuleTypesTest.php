@@ -45,9 +45,10 @@ final class ArrayRuleTypesTest extends TestCase
         yield 'Rule::array()' => ['filters', self::ARRAY_OR_RECORD];
         yield 'Rule::array([keys]), with ->min() on Laravel 13' => ['address', '{ street?: unknown; city?: unknown }'];
         yield 'list with wildcard after other rules' => ['counts', 'number[]'];
-        yield 'Rule::array() with wildcard' => ['labels', 'string[]'];
-        yield 'wildcard item is an array' => ['matrix', '('.self::ARRAY_OR_RECORD.')[]'];
-        yield 'wildcard item is a list' => ['lists', 'unknown[][]'];
+        // `array` with `.*` rules also accepts a map with string keys (#259).
+        yield 'Rule::array() with wildcard' => ['labels', 'string[] | Record<string, string>'];
+        yield 'wildcard item is an array' => ['matrix', '('.self::ARRAY_OR_RECORD.')[] | Record<string, '.self::ARRAY_OR_RECORD.'>'];
+        yield 'wildcard item is a list' => ['lists', 'unknown[][] | Record<string, unknown[]>'];
         yield 'confirmation copy' => ['secret_confirmation', self::ARRAY_OR_RECORD];
     }
 
@@ -98,9 +99,11 @@ final class ArrayRuleTypesTest extends TestCase
     {
         $result = $this->extract();
 
-        $this->assertSame(['arrayOf' => ['in' => ['s', 'm', 'l']]], $this->findField($result, 'sizes')['type']);
-        $this->assertSame(['arrayOf' => ['in' => ['a', 'b']]], $this->findField($result, 'grades')['type']);
-        $this->assertSame(['arrayOf' => ['enum' => PostStatus::class]], $this->findField($result, 'statuses')['type']);
+        $listOrMap = static fn (array $item): array => ['anyOf' => [['arrayOf' => $item], ['recordOf' => $item]]];
+
+        $this->assertSame($listOrMap(['in' => ['s', 'm', 'l']]), $this->findField($result, 'sizes')['type']);
+        $this->assertSame($listOrMap(['in' => ['a', 'b']]), $this->findField($result, 'grades')['type']);
+        $this->assertSame($listOrMap(['enum' => PostStatus::class]), $this->findField($result, 'statuses')['type']);
     }
 
     public function test_any_of_with_array_branch(): void
@@ -123,13 +126,14 @@ final class ArrayRuleTypesTest extends TestCase
         $this->assertStringContainsString('  payload: '.self::ARRAY_OR_RECORD.";\n", $output);
         $this->assertStringContainsString("  ids: unknown[];\n", $output);
         $this->assertStringContainsString("  contact?: { name?: unknown; email?: unknown };\n", $output);
-        $this->assertStringContainsString("  sizes?: ('s' | 'm' | 'l')[];\n", $output);
-        $this->assertStringContainsString("  grades?: ('a' | 'b')[];\n", $output);
-        $this->assertStringContainsString("  statuses?: PostStatus[];\n", $output);
+        $this->assertStringContainsString("  sizes?: ('s' | 'm' | 'l')[] | Record<string, 's' | 'm' | 'l'>;\n", $output);
+        $this->assertStringContainsString("  grades?: ('a' | 'b')[] | Record<string, 'a' | 'b'>;\n", $output);
+        $this->assertStringContainsString("  statuses?: PostStatus[] | Record<string, PostStatus>;\n", $output);
         $this->assertStringContainsString("import type { PostStatus } from '../enums';", $output);
-        $this->assertStringContainsString('  matrix?: ('.self::ARRAY_OR_RECORD.")[];\n", $output);
+        $this->assertStringContainsString('  matrix?: ('.self::ARRAY_OR_RECORD.')[] | Record<string, '.self::ARRAY_OR_RECORD.">;\n", $output);
         $this->assertStringContainsString('    extra?: '.self::ARRAY_OR_RECORD.";\n", $output);
-        $this->assertStringContainsString('    cells: '.self::ARRAY_OR_RECORD.";\n  }[];\n", $output);
+        $this->assertStringContainsString('    cells: '.self::ARRAY_OR_RECORD.";\n  }[] | Record<string, {\n", $output);
+        $this->assertStringContainsString('    cells: '.self::ARRAY_OR_RECORD.";\n  }>;\n", $output);
         $this->assertStringContainsString('  secret_confirmation: '.self::ARRAY_OR_RECORD.";\n", $output);
         $this->assertNoArrayMarker($output);
     }
@@ -146,8 +150,8 @@ final class ArrayRuleTypesTest extends TestCase
             "export type StoreArrayRulesRequestRows = {\n  cells: ".self::ARRAY_OR_RECORD.";\n};",
             $output,
         );
-        $this->assertStringContainsString("  rows?: StoreArrayRulesRequestRows[];\n", $output);
-        $this->assertStringContainsString("  sizes?: ('s' | 'm' | 'l')[];\n", $output);
+        $this->assertStringContainsString("  rows?: StoreArrayRulesRequestRows[] | Record<string, StoreArrayRulesRequestRows>;\n", $output);
+        $this->assertStringContainsString("  sizes?: ('s' | 'm' | 'l')[] | Record<string, 's' | 'm' | 'l'>;\n", $output);
         $this->assertNoArrayMarker($output);
     }
 

@@ -127,24 +127,6 @@ parameters:
 			path: packages/laravel-typefinder/src/Extractors/RequestExtractor.php
 
 		-
-			message: '#^Call to function in_array\(\) with arguments true, array\{\} and true will always evaluate to false\.$#'
-			identifier: function.impossibleType
-			count: 1
-			path: packages/laravel-typefinder/src/Extractors/RequestExtractor.php
-
-		-
-			message: '#^Offset ''nullableItems'' on array\{type\: mixed, children\: list\<array\>, arrayDepth\?\: int\} on left side of \?\? does not exist\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: packages/laravel-typefinder/src/Extractors/RequestExtractor.php
-
-		-
-			message: '#^Offset ''nullableItems'' on array\{type\: mixed, children\?\: list\<array\>, arrayDepth\?\: int\} on left side of \?\? does not exist\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: packages/laravel-typefinder/src/Extractors/RequestExtractor.php
-
-		-
 			message: '#^Parameter \#1 \$request of static method Pentacore\\Typefinder\\Analysis\\RequestStateBranches\:\:in\(\) expects ReflectionClass\<object\>, ReflectionClass\<Illuminate\\Foundation\\Http\\FormRequest\> given\.$#'
 			identifier: argument.type
 			count: 1
