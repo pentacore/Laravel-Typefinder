@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pentacore\Typefinder\Extractors;
 
 use BackedEnum;
+use ErrorException;
 use Illuminate\Contracts\Validation\ParameterizedRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\ConditionalRules;
@@ -186,16 +187,20 @@ class RequestExtractor
             try {
                 $rules = $this->callRules($formRequest);
             } catch (\Throwable $e2) {
-                $fallback = $this->synthesizeFieldsFromOverrides($reflectionClass);
-                if ($fallback === null) {
-                    throw $e2;
-                }
+                try {
+                    $rules = $this->callRulesWithNullContext($formRequest);
+                } catch (\Throwable) {
+                    $fallback = $this->synthesizeFieldsFromOverrides($reflectionClass);
+                    if ($fallback === null) {
+                        throw $e2;
+                    }
 
-                return [
-                    'name' => $reflectionClass->getShortName(),
-                    'fqcn' => $requestClass,
-                    'fields' => $fallback,
-                ];
+                    return [
+                        'name' => $reflectionClass->getShortName(),
+                        'fqcn' => $requestClass,
+                        'fields' => $fallback,
+                    ];
+                }
             }
         }
 
@@ -1392,7 +1397,38 @@ class RequestExtractor
     }
 
     /**
-     * When both rules() calls fail, fall back to the class-level
+     * Call rules() with no user and no route, reading a property or an
+     * offset of either as null, the way PHP does without Laravel's error
+     * handler. For a value passed on to a typed parameter, which the proxy
+     * cannot be: `$this->rulesFor($this->user()->id)` with `?int $userId` (#258).
+     *
+     * @return array<array-key, mixed>
+     */
+    protected function callRulesWithNullContext(FormRequest $formRequest): array
+    {
+        $formRequest->setRouteResolver(static fn (): null => null);
+        $formRequest->setUserResolver(static fn ($guard = null): null => null);
+
+        set_error_handler(
+            static function (int $level, string $message, string $file, int $line): bool {
+                if (str_starts_with($message, 'Attempt to read property') || str_starts_with($message, 'Trying to access array offset on')) {
+                    return true;
+                }
+
+                throw new ErrorException($message, 0, $level, $file, $line);
+            },
+            E_WARNING,
+        );
+
+        try {
+            return $this->callRules($formRequest);
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    /**
+     * When every rules() call fails, fall back to the class-level
      * #[TypefinderOverrides(...)] attribute as the full field set.
      * Returns null if the attribute is absent.
      *
