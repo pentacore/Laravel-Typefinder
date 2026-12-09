@@ -9,8 +9,10 @@ use Pentacore\Typefinder\Extractors\RequestExtractor;
 use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
 use Tests\Fixtures\RuleTypeRequests\ConfirmedRequest;
 use Tests\Fixtures\RuleTypeRequests\NestedShapesRequest;
+use Tests\Fixtures\RuleTypeRequests\OtherWarningRequest;
 use Tests\Fixtures\RuleTypeRequests\OverriddenKeysRequest;
 use Tests\Fixtures\RuleTypeRequests\RouteBranchRequest;
+use Tests\Fixtures\RuleTypeRequests\TypedParameterRequest;
 use Tests\TestCase;
 
 /**
@@ -120,6 +122,26 @@ final class RequestShapesTest extends TestCase
             ['RouteBranchRequest: rules() branches on request state (request(), $this->route()), so the type follows the branch taken with no route, user or input bound; declare the fields with #[TypefinderOverrides] (a key ending in \'?\' is optional) if that is not the branch to type, which also silences this warning'],
             $result['warnings'],
         );
+    }
+
+    public function test_a_user_or_route_value_passed_to_a_typed_parameter_is_null(): void
+    {
+        $this->assertRendered(TypedParameterRequest::class, <<<'TS'
+            export type TypedParameterRequest = {
+              name: string;
+              email: string;
+              title: string;
+            };
+
+            TS);
+    }
+
+    public function test_another_warning_with_no_user_still_fails_the_request(): void
+    {
+        $this->expectException(\ErrorException::class);
+        $this->expectExceptionMessage('Undefined array key "first"');
+
+        new RequestExtractor()->extract(OtherWarningRequest::class);
     }
 
     /**
