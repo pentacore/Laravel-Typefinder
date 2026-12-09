@@ -1,3 +1,9 @@
+## [8.7.4](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.3...v8.7.4) (2026-12-09)
+
+### Bug Fixes
+
+* retry rules() with a null user and route when the stand-in reaches a typed parameter ([00a74d7](https://github.com/pentacore/Laravel-Typefinder/commit/00a74d7d0c66bc09492cb2ed8198d5e4eb1cba94))
+
 ## [8.7.3](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.2...v8.7.3) (2026-12-09)
 
 ### Bug Fixes
