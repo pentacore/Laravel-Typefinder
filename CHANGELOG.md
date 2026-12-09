@@ -1,3 +1,9 @@
+## [8.7.2](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.1...v8.7.2) (2026-12-09)
+
+### Bug Fixes
+
+* treat $guarded = false as nothing guarded in write shapes ([c7b8883](https://github.com/pentacore/Laravel-Typefinder/commit/c7b888300f2d6a1addca8b99c3a2edd55e577585))
+
 ## [8.7.1](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.0...v8.7.1) (2026-12-04)
 
 ### Bug Fixes
