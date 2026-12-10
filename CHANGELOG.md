@@ -1,3 +1,9 @@
+## [8.7.5](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.4...v8.7.5) (2026-12-10)
+
+### Bug Fixes
+
+* type a relation that throws on a blank model from its [@return](https://github.com/return) doc ([8b85759](https://github.com/pentacore/Laravel-Typefinder/commit/8b857593ae02b2ec66eb785ab949680231310c5c))
+
 ## [8.7.4](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.3...v8.7.4) (2026-12-09)
 
 ### Bug Fixes
