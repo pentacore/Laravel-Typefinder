@@ -31,6 +31,7 @@ use Pentacore\Typefinder\Attributes\TypefinderWriteShape;
 use Pentacore\Typefinder\Resolvers\CastTypeResolver;
 use Pentacore\Typefinder\Resolvers\ColumnTypeResolver;
 use Pentacore\Typefinder\Resolvers\ModelPropertyDocReader;
+use Pentacore\Typefinder\Resolvers\RelationDocType;
 use Pentacore\Typefinder\Support\ClassDiscovery;
 use Pentacore\Typefinder\Support\ThrowableMessage;
 use ReflectionAttribute;
@@ -70,12 +71,16 @@ class ModelExtractor
 
     private ?ModelPropertyDocReader $propertyDocReader = null;
 
+    protected RelationDocType $relationDocType;
+
     public function __construct(
         protected ColumnTypeResolver $columnTypeResolver,
         protected CastTypeResolver $castTypeResolver,
         /** @var null|callable(string): void */
         protected $onWarn = null,
-    ) {}
+    ) {
+        $this->relationDocType = new RelationDocType;
+    }
 
     /**
      * Extract type information from a single model class.
@@ -690,13 +695,21 @@ class ModelExtractor
     }
 
     /**
-     * Extract a single relationship's information.
+     * Extract a single relationship's information. When building the
+     * relation on the blank model throws (its body reads the model's data, as
+     * Passport's `Token::user()` does), the relation and related model its
+     * `@return` tag declares are used instead (#264).
      */
     protected function extractRelationship(Model $model, ReflectionMethod $reflectionMethod): ?array
     {
         try {
             $relation = $reflectionMethod->invoke($model);
         } catch (Throwable $throwable) {
+            $declared = $this->relationDocType->read($reflectionMethod);
+            if ($declared !== null) {
+                return $this->relationshipInfo($model, $reflectionMethod->getName(), $declared['relation'], $declared['related']);
+            }
+
             $this->warn(sprintf(
                 '%s::%s(): building the relation threw %s — left out of the type.',
                 $model::class,
@@ -711,25 +724,7 @@ class ModelExtractor
             return null;
         }
 
-        $relatedClass = $relation->getRelated()::class;
-        $methodName = $reflectionMethod->getName();
-
-        $result = [
-            'name' => $this->relationKey($model, $methodName),
-            'method' => $methodName,
-            'related' => $relatedClass,
-            'relationType' => $relation::class,
-        ];
-
-        // Determine cardinality
-        $result['type'] = match (true) {
-            $relation instanceof MorphTo => 'morphTo',
-            $relation instanceof HasOne, $relation instanceof MorphOne, $relation instanceof HasOneThrough => 'one',
-            $relation instanceof BelongsTo => 'belongsTo',
-            $relation instanceof HasMany, $relation instanceof MorphMany, $relation instanceof HasManyThrough => 'many',
-            $relation instanceof BelongsToMany, $relation instanceof MorphToMany => 'manyWithPivot',
-            default => 'unknown',
-        };
+        $result = $this->relationshipInfo($model, $reflectionMethod->getName(), $relation::class, $relation->getRelated()::class);
 
         // The morph type column pairs a morphTo with the morphOne / morphMany
         // relations that invert it: `subject_type` on both sides.
@@ -743,6 +738,33 @@ class ModelExtractor
         }
 
         return $result;
+    }
+
+    /**
+     * A relation's key, method, related model and cardinality.
+     *
+     * @param  class-string  $relationClass
+     * @param  class-string  $relatedClass
+     * @return array{name: string, method: string, related: class-string, relationType: class-string, type: string}
+     */
+    protected function relationshipInfo(Model $model, string $methodName, string $relationClass, string $relatedClass): array
+    {
+        $is = static fn (string ...$classes): bool => array_any($classes, static fn (string $class): bool => is_a($relationClass, $class, true));
+
+        return [
+            'name' => $this->relationKey($model, $methodName),
+            'method' => $methodName,
+            'related' => $relatedClass,
+            'relationType' => $relationClass,
+            'type' => match (true) {
+                $is(MorphTo::class) => 'morphTo',
+                $is(HasOne::class, MorphOne::class, HasOneThrough::class) => 'one',
+                $is(BelongsTo::class) => 'belongsTo',
+                $is(HasMany::class, MorphMany::class, HasManyThrough::class) => 'many',
+                $is(BelongsToMany::class, MorphToMany::class) => 'manyWithPivot',
+                default => 'unknown',
+            },
+        ];
     }
 
     /**

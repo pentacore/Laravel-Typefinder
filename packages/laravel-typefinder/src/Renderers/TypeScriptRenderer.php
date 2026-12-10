@@ -921,6 +921,19 @@ TS;
     {
         $fqcn = ltrim($fqcn, '\\');
 
+        // A relation to a base class the app extends (Passport's
+        // `BelongsTo<Illuminate\Foundation\Auth\User, $this>`) is to the one
+        // generated model that extends it (#264).
+        if (! $this->isGenerated($fqcn, $allModels)) {
+            $subclasses = array_values(array_filter(
+                array_map(static fn (array $model): string => ltrim((string) $model['fqcn'], '\\'), $allModels),
+                static fn (string $model): bool => is_subclass_of($model, $fqcn),
+            ));
+            if (count($subclasses) === 1) {
+                $fqcn = $subclasses[0];
+            }
+        }
+
         if (! $this->isGenerated($fqcn, $allModels)) {
             $this->warnNotGenerated($fqcn, $referencedFrom);
 
