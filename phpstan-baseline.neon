@@ -91,12 +91,6 @@ parameters:
 			path: packages/laravel-typefinder/src/Extractors/BroadcastExtractor.php
 
 		-
-			message: '#^Instanceof between Illuminate\\Database\\Eloquent\\Relations\\Relation and Illuminate\\Database\\Eloquent\\Relations\\MorphToMany will always evaluate to false\.$#'
-			identifier: instanceof.alwaysFalse
-			count: 1
-			path: packages/laravel-typefinder/src/Extractors/ModelExtractor.php
-
-		-
 			message: '#^Offset ''type'' on array\{name\: string, schema\: string, schema_qualified_name\: string, type\: string, category\: string, implicit\: bool\} on left side of \?\? always exists and is not nullable\.$#'
 			identifier: nullCoalesce.offset
 			count: 1
