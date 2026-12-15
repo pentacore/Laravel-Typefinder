@@ -63,6 +63,22 @@ final class GenerateCommandTest extends TestCase
             ->assertSuccessful();
     }
 
+    public function test_strict_generation_emits_a_documented_resource_shape_union(): void
+    {
+        config([
+            'typefinder.models.enabled' => false,
+            'typefinder.requests.enabled' => false,
+            'typefinder.resources.paths' => [__DIR__.'/../Fixtures/UnionResources'],
+        ]);
+
+        $exit = Artisan::call('typefinder:generate --strict');
+        $this->assertSame(0, $exit, Artisan::output());
+
+        $generated = file_get_contents($this->outputPath.'/resources/ConditionalResource.d.ts');
+        $this->assertIsString($generated);
+        $this->assertStringContainsString('export type ConditionalResource = { key: string; title: string } | { restricted: true };', $generated);
+    }
+
     public function test_strict_fails_when_warnings_exist_and_still_writes_files(): void
     {
         config(['typefinder.resources.paths' => [workbench_path('app/Http/Resources')]]);

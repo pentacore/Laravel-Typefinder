@@ -119,7 +119,6 @@ final class PhpDocShapeResolverTest extends TestCase
         return [
             'stub default' => [StubDefaultResource::class],
             'plain Laravel signature' => [PlainArrayResource::class],
-            'two shapes' => [TwoShapesResource::class],
             'top-level list shape' => [ListTopLevelResource::class],
             'no override' => [NoOverrideResource::class],
             'abstract' => [BaseShapeResource::class],
@@ -133,6 +132,18 @@ final class PhpDocShapeResolverTest extends TestCase
     public function test_non_shapes_fall_through_silently(string $class): void
     {
         $this->assertNull($this->resolve($class));
+        $this->assertSame([], $this->warnings);
+    }
+
+    public function test_union_of_documented_shapes_preserves_both_variants(): void
+    {
+        $this->assertSame([
+            'kind' => 'union',
+            'of' => [
+                $this->object([$this->field('a', $this->ts('number'))]),
+                $this->object([$this->field('b', $this->ts('number'))]),
+            ],
+        ], $this->resolve(TwoShapesResource::class));
         $this->assertSame([], $this->warnings);
     }
 
