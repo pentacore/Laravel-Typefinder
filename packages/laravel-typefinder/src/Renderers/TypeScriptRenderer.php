@@ -549,7 +549,11 @@ class TypeScriptRenderer
             $nullable = (bool) ($column['nullable'] ?? false);
             // A `using` pivot class's cast may name an enum.
             $type = $this->resolveTypeString($column['type'], $nullable, [], $imports, 'models');
-            $lines[] = '  '.self::member((string) $column['name'], self::appendNullable($type, $nullable)).';';
+            $lines[] = '  '.self::member(
+                (string) $column['name'],
+                self::appendNullable($type, $nullable),
+                $column['optional'] ?? false,
+            ).';';
         }
 
         // Laravel's withTimestamps() already lists the timestamp columns among

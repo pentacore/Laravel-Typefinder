@@ -19,69 +19,108 @@ final class PivotResolver
     }
 
     /**
-     * The first relation that uses a table decides its pivot's columns:
-     * typed from the pivot table and the `using` class's casts at extraction.
+     * Keep columns from every relation over a shared table. A field present
+     * in only some relations is optional, not necessarily nullable.
      *
      * @param  list<array{relationships: list<array<string, mixed>>}>  $allModels
-     * @return list<array{name: string, columns: list<array{name: string, type: mixed, nullable?: bool}>, withTimestamps: bool}>
+     * @return list<array{name: string, columns: list<array{name: string, type: mixed, nullable?: bool, optional?: bool}>, withTimestamps: bool}>
      */
     public function resolve(array $allModels): array
     {
-        $pivots = [];
-        $seen = [];
+        $tables = [];
 
         foreach ($allModels as $allModel) {
             foreach ($allModel['relationships'] as $rel) {
-                if ($rel['type'] !== 'manyWithPivot') {
-                    continue;
+                if ($rel['type'] === 'manyWithPivot' && isset($rel['pivot'])) {
+                    $tables[$rel['pivot']['table']][] = $rel['pivot'];
                 }
-
-                if (! isset($rel['pivot'])) {
-                    continue;
-                }
-
-                $tableName = $rel['pivot']['table'];
-                if (isset($seen[$tableName])) {
-                    continue;
-                }
-
-                $seen[$tableName] = true;
-
-                $pivotName = self::typeName($tableName);
-
-                if (isset($rel['pivot']['columns'])) {
-                    $pivots[] = [
-                        'name' => $pivotName,
-                        'columns' => $rel['pivot']['columns'],
-                        'withTimestamps' => $rel['pivot']['withTimestamps'],
-                    ];
-
-                    continue;
-                }
-
-                // No typed columns (a relation not read from a model): keys
-                // are numbers, the other columns nullable strings.
-                $columns = [
-                    ['name' => $rel['pivot']['foreignKey'], 'type' => 'number'],
-                    ['name' => $rel['pivot']['relatedKey'], 'type' => 'number'],
-                ];
-
-                if (isset($rel['pivot']['morphType'])) {
-                    $columns[] = ['name' => $rel['pivot']['morphType'], 'type' => 'string'];
-                }
-
-                foreach ($rel['pivot']['withPivot'] as $col) {
-                    $columns[] = ['name' => $col, 'type' => 'string', 'nullable' => true];
-                }
-
-                $pivots[] = [
-                    'name' => $pivotName,
-                    'columns' => $columns,
-                    'withTimestamps' => $rel['pivot']['withTimestamps'],
-                ];
             }
         }
 
+        $pivots = [];
+        foreach ($tables as $table => $relations) {
+            $pivots[] = [
+                'name' => self::typeName($table),
+                'columns' => count($relations) === 1
+                    ? $this->columns($relations[0])
+                    : $this->mergeColumns($relations),
+                'withTimestamps' => in_array(true, array_column($relations, 'withTimestamps'), true),
+            ];
+        }
+
         return $pivots;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $relations
+     * @return list<array{name: string, type: mixed, nullable?: bool, optional?: bool}>
+     */
+    private function mergeColumns(array $relations): array
+    {
+        $merged = [];
+        $types = [];
+        $occurrences = [];
+
+        foreach ($relations as $relation) {
+            $columns = array_column($this->columns($relation), null, 'name');
+            if ($relation['withTimestamps']) {
+                foreach (['created_at', 'updated_at'] as $timestamp) {
+                    $columns[$timestamp] ??= ['name' => $timestamp, 'type' => 'string', 'nullable' => true];
+                }
+            }
+
+            foreach ($columns as $name => $column) {
+                $merged[$name] ??= ['name' => $name, 'type' => $column['type']];
+                if (isset($column['nullable'])) {
+                    $merged[$name]['nullable'] = ($merged[$name]['nullable'] ?? false) || $column['nullable'];
+                }
+
+                $types[$name][serialize($column['type'])] = $column['type'];
+                $occurrences[$name] = ($occurrences[$name] ?? 0) + 1;
+            }
+        }
+
+        // Shared output must not change when model discovery order changes.
+        ksort($merged);
+        foreach ($merged as $name => &$column) {
+            if (count($types[$name]) > 1) {
+                ksort($types[$name]);
+                $column['type'] = ['anyOf' => array_values($types[$name])];
+            }
+            if ($occurrences[$name] < count($relations)) {
+                $column['optional'] = true;
+            }
+        }
+        unset($column);
+
+        return array_values($merged);
+    }
+
+    /**
+     * @param  array<string, mixed>  $pivot
+     * @return list<array{name: string, type: mixed, nullable?: bool}>
+     */
+    private function columns(array $pivot): array
+    {
+        if (isset($pivot['columns'])) {
+            return $pivot['columns'];
+        }
+
+        // No typed columns (a relation not read from a model): keys are
+        // numbers, the other columns nullable strings.
+        $columns = [
+            ['name' => $pivot['foreignKey'], 'type' => 'number'],
+            ['name' => $pivot['relatedKey'], 'type' => 'number'],
+        ];
+
+        if (isset($pivot['morphType'])) {
+            $columns[] = ['name' => $pivot['morphType'], 'type' => 'string'];
+        }
+
+        foreach ($pivot['withPivot'] as $name) {
+            $columns[] = ['name' => $name, 'type' => 'string', 'nullable' => true];
+        }
+
+        return $columns;
     }
 }
