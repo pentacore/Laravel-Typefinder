@@ -1,3 +1,12 @@
+## [8.7.6](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.5...v8.7.6) (2026-12-16)
+
+### Bug Fixes
+
+* check a union of documented resource shapes for key drift ([f77fea4](https://github.com/pentacore/Laravel-Typefinder/commit/f77fea4c1aa7cac819fa7291cdf62d7cb7858aff))
+* combine pivot columns from relations sharing a table ([dbd10b9](https://github.com/pentacore/Laravel-Typefinder/commit/dbd10b968de8daa3b66d91accc233c811be32c67))
+* generate resource types from unions of documented shapes ([024333c](https://github.com/pentacore/Laravel-Typefinder/commit/024333c6ba134a3618d54873c41ea0911454a987))
+* keep pivot column order and require read columns at the relation ([d2d7844](https://github.com/pentacore/Laravel-Typefinder/commit/d2d784455c1f7523a86557c1cfd5837dfcaad741))
+
 ## [8.7.5](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.4...v8.7.5) (2026-12-10)
 
 ### Bug Fixes

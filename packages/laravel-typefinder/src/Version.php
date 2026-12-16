@@ -6,5 +6,5 @@ namespace Pentacore\Typefinder;
 
 final class Version
 {
-    public const string VERSION = '8.7.5';
+    public const string VERSION = '8.7.6';
 }
