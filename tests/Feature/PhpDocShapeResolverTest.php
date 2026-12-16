@@ -119,7 +119,6 @@ final class PhpDocShapeResolverTest extends TestCase
         return [
             'stub default' => [StubDefaultResource::class],
             'plain Laravel signature' => [PlainArrayResource::class],
-            'two shapes' => [TwoShapesResource::class],
             'top-level list shape' => [ListTopLevelResource::class],
             'no override' => [NoOverrideResource::class],
             'abstract' => [BaseShapeResource::class],
@@ -139,6 +138,18 @@ final class PhpDocShapeResolverTest extends TestCase
     public function test_shape_in_laravel_union_signature_is_used(): void
     {
         $this->assertSame($this->object([$this->field('id', $this->ts('number'))]), $this->resolve(LaravelUnionShapeResource::class));
+    }
+
+    public function test_a_union_of_shapes_is_a_union_of_objects(): void
+    {
+        $this->assertSame(
+            ['kind' => 'union', 'of' => [
+                $this->object([$this->field('a', $this->ts('number'))]),
+                $this->object([$this->field('b', $this->ts('number'))]),
+            ]],
+            $this->resolve(TwoShapesResource::class),
+        );
+        $this->assertSame([], $this->warnings);
     }
 
     public function test_unparsable_shape_warns_once_and_falls_through(): void

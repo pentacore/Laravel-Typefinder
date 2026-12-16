@@ -88,7 +88,7 @@ final class PhpDocShapeResolver
      * the resource declares it; else a doc inherited from a parent or trait.
      *
      * @param  ReflectionClass<object>  $resource
-     * @return ?array<string, mixed> an `object` node
+     * @return ?array<string, mixed> an `object` node, or a `union` of them
      */
     public function resolve(ReflectionClass $resource): ?array
     {
@@ -107,7 +107,7 @@ final class PhpDocShapeResolver
      * composed one.
      *
      * @param  ReflectionClass<object>  $resource
-     * @return ?array<string, mixed> an `object` node
+     * @return ?array<string, mixed> an `object` node, or a `union` of them
      */
     public function resolveDocumented(ReflectionClass $resource): ?array
     {
@@ -172,9 +172,17 @@ final class PhpDocShapeResolver
 
         [$type, $declaring] = $found;
         $scope = $this->docs->scopeFor($declaring, $resource, $scopes);
-        $shape = $scope instanceof PhpDocScope ? $this->docs->shapeOf($type, $scope) : null;
+        $shapes = $scope instanceof PhpDocScope ? $this->docs->shapesOf($type, $scope) : null;
 
-        return $shape === null ? null : $this->phpDocTypeMapper->map($shape[0], $shape[1], '');
+        if ($shapes === null) {
+            return null;
+        }
+
+        $objects = array_map(fn (array $shape): array => $this->phpDocTypeMapper->map($shape[0], $shape[1], ''), $shapes);
+
+        // A union of shapes (#266) is not composed into a subclass's
+        // toArray(): ShapeComposer takes only an object node.
+        return count($objects) === 1 ? $objects[0] : ['kind' => 'union', 'of' => $objects];
     }
 
     /**
@@ -419,6 +427,10 @@ final class PhpDocShapeResolver
      */
     private function settle(array $type, string $resource): array
     {
+        if ($type['kind'] !== 'object') {
+            return $type;
+        }
+
         $undocumented = [];
 
         foreach ($type['fields'] as $index => $field) {

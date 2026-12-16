@@ -167,29 +167,43 @@ final readonly class PhpDocReader
      */
     public function shapeOf(TypeNode $type, PhpDocScope $scope): ?array
     {
+        $shapes = $this->shapesOf($type, $scope);
+
+        return $shapes !== null && count($shapes) === 1 ? $shapes[0] : null;
+    }
+
+    /**
+     * {@see self::shapeOf()}, where the union may hold several shapes
+     * (`array{a: int}|array{b: int}`, #266): each with the scope it was
+     * declared in.
+     *
+     * @return ?non-empty-list<array{TypeNode, PhpDocScope}>
+     */
+    public function shapesOf(TypeNode $type, PhpDocScope $scope): ?array
+    {
         [$type, $scope] = $this->expandAlias($type, $scope);
 
         if (! $type instanceof UnionTypeNode) {
-            return $this->isObjectShape($type) ? [$type, $scope] : null;
+            return $this->isObjectShape($type) ? [[$type, $scope]] : null;
         }
 
-        $shape = null;
+        $shapes = [];
 
         foreach ($type->types as $member) {
             [$member, $memberScope] = $this->expandAlias($member, $scope);
 
             if ($member instanceof ArrayShapeNode || $member instanceof ObjectShapeNode) {
-                if ($shape !== null) {
+                if (! $this->isObjectShape($member)) {
                     return null;
                 }
 
-                $shape = [$member, $memberScope];
+                $shapes[] = [$member, $memberScope];
             } elseif (! $this->isLaravelReturnMember($member, $memberScope)) {
                 return null;
             }
         }
 
-        return $shape !== null && $this->isObjectShape($shape[0]) ? $shape : null;
+        return $shapes === [] ? null : $shapes;
     }
 
     /**
