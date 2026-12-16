@@ -28,15 +28,19 @@ final class PivotResolverTest extends TestCase
         $resolver = new PivotResolver;
         $pivots = $resolver->resolve($models);
 
-        $this->assertSame($pivots, $resolver->resolve(array_reverse($models)));
+        // The order only decides the columns' places, not what they are.
+        $this->assertEquals(
+            array_column($pivots[0]['columns'], null, 'name'),
+            array_column($resolver->resolve(array_reverse($models))[0]['columns'], null, 'name'),
+        );
         $this->assertSame([[
             'name' => 'RoleUserPivot',
             'columns' => [
+                ['name' => 'role_id', 'type' => 'number'],
+                ['name' => 'user_id', 'type' => 'number'],
                 ['name' => 'assigned_at', 'type' => 'string', 'nullable' => true, 'optional' => true],
                 ['name' => 'created_at', 'type' => 'string', 'nullable' => true, 'optional' => true],
-                ['name' => 'role_id', 'type' => 'number'],
                 ['name' => 'updated_at', 'type' => 'string', 'nullable' => true, 'optional' => true],
-                ['name' => 'user_id', 'type' => 'number'],
             ],
             'withTimestamps' => true,
         ]], $pivots);

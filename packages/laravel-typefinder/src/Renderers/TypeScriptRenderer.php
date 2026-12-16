@@ -904,7 +904,15 @@ TS;
                 $pivotName = $this->generatePivotName($rel['pivot']['table'] ?? $name);
                 $imports[] = sprintf("import type { %s } from './%s';", $pivotName, $pivotName);
 
-                return sprintf('  %s?: (%s & { %s: %s })[];', $name, $relatedName, self::propertyKey((string) ($rel['pivot']['accessor'] ?? 'pivot')), $pivotName);
+                // The pivot type has the columns of every relation over the
+                // table; require the ones this relation reads (#269).
+                $pivotType = $pivotName;
+                $required = isset($rel['pivot']) ? new PivotResolver()->optionalColumnsReadBy($rel['pivot'], $allModels) : [];
+                if ($required !== []) {
+                    $pivotType .= sprintf(' & Required<Pick<%s, %s>>', $pivotName, implode(' | ', array_map(self::stringLiteral(...), $required)));
+                }
+
+                return sprintf('  %s?: (%s & { %s: %s })[];', $name, $relatedName, self::propertyKey((string) ($rel['pivot']['accessor'] ?? 'pivot')), $pivotType);
 
             case 'morphTo':
                 return sprintf('  %s?: %s | null;', $name, $rel['generic'] ?? 'T');

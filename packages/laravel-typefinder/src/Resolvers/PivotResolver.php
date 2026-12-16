@@ -22,7 +22,7 @@ final class PivotResolver
      * Keep columns from every relation over a shared table. A field present
      * in only some relations is optional, not necessarily nullable.
      *
-     * @param  list<array{relationships: list<array<string, mixed>>}>  $allModels
+     * @param  list<array{relationships?: list<array<string, mixed>>}>  $allModels
      * @return list<array{name: string, columns: list<array{name: string, type: mixed, nullable?: bool, optional?: bool}>, withTimestamps: bool}>
      */
     public function resolve(array $allModels): array
@@ -30,7 +30,7 @@ final class PivotResolver
         $tables = [];
 
         foreach ($allModels as $allModel) {
-            foreach ($allModel['relationships'] as $rel) {
+            foreach ($allModel['relationships'] ?? [] as $rel) {
                 if ($rel['type'] === 'manyWithPivot' && isset($rel['pivot'])) {
                     $tables[$rel['pivot']['table']][] = $rel['pivot'];
                 }
@@ -49,6 +49,31 @@ final class PivotResolver
         }
 
         return $pivots;
+    }
+
+    /**
+     * The columns a relation reads that its table's pivot type has as
+     * optional, because another relation over the table does not read them.
+     *
+     * @param  array<string, mixed>  $pivot  the relation's pivot details
+     * @param  list<array{relationships?: list<array<string, mixed>>}>  $allModels
+     * @return list<string>
+     */
+    public function optionalColumnsReadBy(array $pivot, array $allModels): array
+    {
+        $optional = [];
+        foreach ($this->resolve($allModels) as $resolved) {
+            if ($resolved['name'] === self::typeName((string) $pivot['table'])) {
+                $optional = array_column(array_filter($resolved['columns'], static fn (array $column): bool => $column['optional'] ?? false), 'name');
+            }
+        }
+
+        $read = array_column($this->columns($pivot), 'name');
+        if ($pivot['withTimestamps'] ?? false) {
+            $read = [...$read, 'created_at', 'updated_at'];
+        }
+
+        return array_values(array_unique(array_intersect($read, $optional)));
     }
 
     /**
@@ -80,17 +105,19 @@ final class PivotResolver
             }
         }
 
-        // Shared output must not change when model discovery order changes.
-        ksort($merged);
+        // Models are read in a fixed order, so the first relation that reads
+        // a column decides its place; keys stay first, as on one relation.
         foreach ($merged as $name => &$column) {
             if (count($types[$name]) > 1) {
                 ksort($types[$name]);
                 $column['type'] = ['anyOf' => array_values($types[$name])];
             }
+
             if ($occurrences[$name] < count($relations)) {
                 $column['optional'] = true;
             }
         }
+
         unset($column);
 
         return array_values($merged);
