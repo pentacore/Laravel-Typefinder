@@ -15,7 +15,7 @@ final class PivotResolverTest extends TestCase
         $this->assertSame('TaggablesPivot', PivotResolver::typeName('taggables'));
     }
 
-    public function test_one_pivot_per_table_from_the_first_relation_that_uses_it(): void
+    public function test_one_pivot_per_table_with_the_columns_of_every_relation_over_it(): void
     {
         $pivots = new PivotResolver()->resolve([
             $this->model([
@@ -30,7 +30,7 @@ final class PivotResolverTest extends TestCase
             'columns' => [
                 ['name' => 'user_id', 'type' => 'number'],
                 ['name' => 'role_id', 'type' => 'number'],
-                ['name' => 'assigned_at', 'type' => 'string', 'nullable' => true],
+                ['name' => 'assigned_at', 'type' => 'string', 'nullable' => true, 'optional' => true],
             ],
             'withTimestamps' => true,
         ]], $pivots);
