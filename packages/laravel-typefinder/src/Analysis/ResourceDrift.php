@@ -66,14 +66,9 @@ final readonly class ResourceDrift
         }
 
         if ($shape['kind'] === 'phpdoc') {
-            /** @var array{fields: list<array{name: string, optional: bool}>, open?: bool} $type */
-            $type = $shape['type'];
-            $declared = array_map(
-                static fn (array $field): array => ['key' => (string) $field['name'], 'optional' => $field['optional']],
-                $type['fields'],
-            );
+            [$declared, $open] = $this->phpDocKeys($shape['type']);
 
-            return DriftComparer::unique($this->resourceDrift($fqcn, $declared, $type['open'] ?? false, self::PHPDOC_SHAPE));
+            return DriftComparer::unique($this->resourceDrift($fqcn, $declared, $open, self::PHPDOC_SHAPE));
         }
 
         if ($shape['kind'] === 'model' && $model !== null) {
@@ -237,12 +232,11 @@ final readonly class ResourceDrift
             return [];
         }
 
-        /** @var list<array{name: string}> $fields */
-        $fields = $type['fields'];
-        $docKeys = array_map(static fn (array $field): string => (string) $field['name'], $fields);
+        [$docFields, $open] = $this->phpDocKeys($type);
+        $docKeys = array_column($docFields, 'key');
 
         $clauses = [];
-        $onlyInAttribute = ($type['open'] ?? false) ? [] : array_values(array_diff($attributeKeys, $docKeys));
+        $onlyInAttribute = $open ? [] : array_values(array_diff($attributeKeys, $docKeys));
         $onlyInDoc = array_values(array_diff($docKeys, $attributeKeys));
 
         if ($onlyInAttribute !== []) {
@@ -258,5 +252,36 @@ final readonly class ResourceDrift
         }
 
         return [sprintf('%s: %s and %s disagree (%s)', $fqcn, self::ATTRIBUTE_SHAPE, self::PHPDOC_SHAPE, implode('; ', $clauses))];
+    }
+
+    /**
+     * The keys a documented shape declares. For a union of shapes (#266),
+     * every member's keys, optional unless each member requires it; open
+     * when a member is.
+     *
+     * @param  array<string, mixed>  $type  an `object` node, or a `union` of them
+     * @return array{list<array{key: string, optional: bool}>, bool}
+     */
+    private function phpDocKeys(array $type): array
+    {
+        /** @var list<array{fields: list<array{name: string, optional: bool}>, open?: bool}> $members */
+        $members = $type['kind'] === 'union' ? $type['of'] : [$type];
+        $required = [];
+        $keys = [];
+
+        foreach ($members as $member) {
+            foreach ($member['fields'] as $field) {
+                $key = (string) $field['name'];
+                $keys[$key] = true;
+                $required[$key] = ($required[$key] ?? 0) + ($field['optional'] ? 0 : 1);
+            }
+        }
+
+        $declared = [];
+        foreach (array_keys($keys) as $key) {
+            $declared[] = ['key' => (string) $key, 'optional' => $required[$key] < count($members)];
+        }
+
+        return [$declared, array_any($members, static fn (array $member): bool => $member['open'] ?? false)];
     }
 }
