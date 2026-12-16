@@ -159,13 +159,14 @@ final readonly class PhpDocReader
     }
 
     /**
-     * Apply "does it count as a shape" to the (alias-expanded) return type:
-     * a keyed `array{…}` / `object{…}`, alone or in a union with only
-     * `array`, `Arrayable` and `JsonSerializable`.
+     * Apply "does it count as a shape" to the (alias-expanded) return type.
+     * A resource can declare several keyed shapes as alternatives; other
+     * callers require one shape they can compose. The Laravel signature
+     * members `array`, `Arrayable` and `JsonSerializable` are ignored.
      *
      * @return ?array{TypeNode, PhpDocScope}
      */
-    public function shapeOf(TypeNode $type, PhpDocScope $scope): ?array
+    public function shapeOf(TypeNode $type, PhpDocScope $scope, bool $allowShapeUnion = false): ?array
     {
         [$type, $scope] = $this->expandAlias($type, $scope);
 
@@ -173,23 +174,27 @@ final readonly class PhpDocReader
             return $this->isObjectShape($type) ? [$type, $scope] : null;
         }
 
-        $shape = null;
+        $shapes = [];
+        $originalMembers = [];
 
-        foreach ($type->types as $member) {
-            [$member, $memberScope] = $this->expandAlias($member, $scope);
+        foreach ($type->types as $original) {
+            [$member, $memberScope] = $this->expandAlias($original, $scope);
 
-            if ($member instanceof ArrayShapeNode || $member instanceof ObjectShapeNode) {
-                if ($shape !== null) {
+            if ($this->isObjectShape($member)) {
+                if ($shapes !== [] && ! $allowShapeUnion) {
                     return null;
                 }
 
-                $shape = [$member, $memberScope];
+                $shapes[] = [$member, $memberScope];
+                // Keep alias references so the mapper can resolve each
+                // member's own aliases in their declaring scope.
+                $originalMembers[] = $original;
             } elseif (! $this->isLaravelReturnMember($member, $memberScope)) {
                 return null;
             }
         }
 
-        return $shape !== null && $this->isObjectShape($shape[0]) ? $shape : null;
+        return count($shapes) > 1 ? [new UnionTypeNode($originalMembers), $scope] : ($shapes[0] ?? null);
     }
 
     /**

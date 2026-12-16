@@ -88,7 +88,7 @@ final class PhpDocShapeResolver
      * the resource declares it; else a doc inherited from a parent or trait.
      *
      * @param  ReflectionClass<object>  $resource
-     * @return ?array<string, mixed> an `object` node
+     * @return ?array<string, mixed> an `object` or `union` node
      */
     public function resolve(ReflectionClass $resource): ?array
     {
@@ -97,9 +97,9 @@ final class PhpDocShapeResolver
         }
 
         $scopes = [];
-        $type = $this->tierFour($resource, $resource->getName(), 0, [], $scopes);
+        $type = $this->tierFour($resource, $resource->getName(), 0, [], $scopes, allowShapeUnion: true);
 
-        return $type === null ? null : $this->settle($type, $resource->getName());
+        return ($type['kind'] ?? null) === 'object' ? $this->settle($type, $resource->getName()) : $type;
     }
 
     /**
@@ -129,13 +129,13 @@ final class PhpDocShapeResolver
      * @param  array<string, ?PhpDocScope>  $scopes
      * @return ?array<string, mixed>
      */
-    private function tierFour(ReflectionClass $class, string $resource, int $depth, array $visiting, array &$scopes): ?array
+    private function tierFour(ReflectionClass $class, string $resource, int $depth, array $visiting, array &$scopes, bool $allowShapeUnion = false): ?array
     {
         $own = $this->ownMethodSource($class, 'toArray');
         $ownHasReturnTag = $own !== null && $this->docs->hasReturnTag($this->docs->parseDoc($own[1]->methodDoc($own[0], 'toArray')));
 
         if ($own === null || $ownHasReturnTag) {
-            $documented = $this->documentedShape($class, $resource, $scopes);
+            $documented = $this->documentedShape($class, $resource, $scopes, $allowShapeUnion);
 
             if ($documented !== null || $own === null) {
                 return $documented;
@@ -151,7 +151,7 @@ final class PhpDocShapeResolver
             return $composed;
         }
 
-        return $this->documentedShape($class, $resource, $scopes);
+        return $this->documentedShape($class, $resource, $scopes, $allowShapeUnion);
     }
 
     /**
@@ -162,7 +162,7 @@ final class PhpDocShapeResolver
      * @param  array<string, ?PhpDocScope>  $scopes
      * @return ?array<string, mixed>
      */
-    private function documentedShape(ReflectionClass $class, string $resource, array &$scopes): ?array
+    private function documentedShape(ReflectionClass $class, string $resource, array &$scopes, bool $allowShapeUnion = false): ?array
     {
         $found = $this->findReturnType($class, $resource);
 
@@ -172,7 +172,7 @@ final class PhpDocShapeResolver
 
         [$type, $declaring] = $found;
         $scope = $this->docs->scopeFor($declaring, $resource, $scopes);
-        $shape = $scope instanceof PhpDocScope ? $this->docs->shapeOf($type, $scope) : null;
+        $shape = $scope instanceof PhpDocScope ? $this->docs->shapeOf($type, $scope, allowShapeUnion: $allowShapeUnion) : null;
 
         return $shape === null ? null : $this->phpDocTypeMapper->map($shape[0], $shape[1], '');
     }

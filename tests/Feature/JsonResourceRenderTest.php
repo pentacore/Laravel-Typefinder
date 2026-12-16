@@ -388,6 +388,16 @@ final class JsonResourceRenderTest extends TestCase
         $this->assertStringEndsWith("export type PostResource = string[];\n", $output);
     }
 
+    public function test_phpdoc_union_of_objects_renders_as_alias(): void
+    {
+        $output = $this->renderPhpdoc(['kind' => 'union', 'of' => [
+            ['kind' => 'object', 'open' => false, 'fields' => [['name' => 'key', 'type' => $this->ts('string'), 'optional' => false]]],
+            ['kind' => 'object', 'open' => false, 'fields' => [['name' => 'restricted', 'type' => $this->ts('true'), 'optional' => false]]],
+        ]]);
+
+        $this->assertStringEndsWith("export type PostResource = { key: string } | { restricted: true };\n", $output);
+    }
+
     public function test_phpdoc_empty_object_renders_braces(): void
     {
         $output = $this->renderPhpdoc(['kind' => 'object', 'open' => false, 'fields' => []]);

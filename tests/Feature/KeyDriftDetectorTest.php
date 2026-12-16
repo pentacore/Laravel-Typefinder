@@ -246,6 +246,30 @@ final class KeyDriftDetectorTest extends TestCase
         ], $this->checkResource($class));
     }
 
+    public function test_a_union_of_phpdoc_shapes_is_checked_against_the_keys_of_all_of_them(): void
+    {
+        $class = $this->loadClass(<<<'PHP'
+            class {CLASS} extends \Illuminate\Http\Resources\Json\JsonResource
+            {
+                /**
+                 * @return array{key: string, title: string}|array{restricted: true}
+                 */
+                public function toArray(\Illuminate\Http\Request $request): array
+                {
+                    if ($this->resource->hidden) {
+                        return ['restricted' => true, 'extra' => 1];
+                    }
+
+                    return ['key' => 'k'];
+                }
+            }
+            PHP);
+
+        $this->assertSame([
+            $class.'::toArray() returns key "extra" not declared in PHPDoc @return shape',
+        ], $this->checkResource($class));
+    }
+
     public function test_attribute_and_phpdoc_shapes_with_the_same_keys_agree(): void
     {
         $class = $this->loadClass(<<<'PHP'
