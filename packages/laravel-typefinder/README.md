@@ -337,6 +337,13 @@ export type UserRolePivot = {
 };
 ```
 
+There is one pivot type per table. When several relations over the same table read different `withPivot()` columns, the type has all of them, and a column that only some relations read is optional; each of those relations requires the ones it reads:
+
+```typescript
+posts?: (Post & { pivot: LabelPostPivot })[];                                        // Label::posts(), no withPivot()
+labels?: (Label & { placement: LabelPostPivot & Required<Pick<LabelPostPivot, 'position'>> })[]; // Post::labels()
+```
+
 ### Resources (default-on)
 
 Classes extending `JsonResource`. The type comes from the first of these that applies:
