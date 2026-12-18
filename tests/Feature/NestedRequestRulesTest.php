@@ -15,6 +15,8 @@ use Tests\Fixtures\Requests\Issue88ReproRequest;
 use Tests\Fixtures\Requests\UnexpressibleRulesRequest;
 use Tests\TestCase;
 
+use function Orchestra\Testbench\workbench_path;
+
 /**
  * Issue #88: rules nested more than one level deep were emitted as dotted
  * property keys (`headers.*.name: string;`), which is not valid TypeScript.
@@ -428,8 +430,13 @@ final class NestedRequestRulesTest extends TestCase
         Artisan::call('typefinder:generate', ['--json' => true]);
         $payload = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
 
-        // Three unexpressible shapes, an untagged key in a query type and a rules() that branches on the user.
-        $this->assertCount(5, $payload['warnings']);
+        // Three unexpressible shapes, an untagged key in a query type, a rules() that branches on the user
+        // and a Rule::enum() of a pure enum, which gets no generated type (#275).
+        $this->assertCount(6, $payload['warnings']);
+        $this->assertContains(
+            'Tests\\Fixtures\\Requests\\Issue117EnumSubsetRequest references Tests\\Fixtures\\Enums\\Issue117Suit, which gets no generated type (ignored, outside the configured paths, or skipped): emitted as unknown',
+            $payload['warnings'],
+        );
     }
 
     public function test_incremental_run_reports_the_warnings_too(): void
@@ -449,7 +456,7 @@ final class NestedRequestRulesTest extends TestCase
         config([
             'typefinder.output_path' => $this->outputPath,
             'typefinder.models.enabled' => false,
-            'typefinder.enums.enabled' => false,
+            'typefinder.enums.paths' => [workbench_path('app/Enums'), __DIR__.'/../Fixtures/Enums'],
             'typefinder.resources.enabled' => false,
             'typefinder.requests.paths' => [__DIR__.'/../Fixtures/Requests'],
         ]);

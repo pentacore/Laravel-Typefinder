@@ -93,6 +93,20 @@ final class GeneratedClasses
         return isset($this->resourceSet()[ltrim($fqcn, '\\')]);
     }
 
+    /**
+     * The one generated model, enum or resource whose class basename is
+     * the name; null when none or several have it.
+     */
+    public function named(string $name): ?string
+    {
+        $matches = array_values(array_filter(
+            [...$this->models(), ...$this->enums(), ...$this->resources()],
+            static fn (string $fqcn): bool => class_basename($fqcn) === $name,
+        ));
+
+        return count($matches) === 1 ? $matches[0] : null;
+    }
+
     /** @return array<class-string, true> */
     private function modelSet(): array
     {

@@ -100,6 +100,9 @@ final class PhpDocTypeMapper
     /** What warnings of the current map() call name instead of `{resource}::{method}() @return`. */
     private ?string $origin = null;
 
+    /** @var null|Closure(string): ?array<string, mixed> the element of a bare collection at a field path */
+    private ?Closure $collectionElement = null;
+
     /**
      * @param  null|callable(string): void  $onWarn
      */
@@ -114,15 +117,23 @@ final class PhpDocTypeMapper
      * @param  string  $method  the resource method whose `@return` this is (a helper when composing)
      * @param  ?string  $origin  where the type is written, named in warnings in place of
      *                           `{resource}::{method}() @return` (a type that is no return tag)
+     * @param  null|callable(string): ?array<string, mixed>  $collectionElement  the element type of a collection
+     *                                                                           written with no generic argument, by
+     *                                                                           field path; null keeps it `unknown[]`
      * @return array<string, mixed>
      */
-    public function map(TypeNode $type, PhpDocScope $scope, string $fieldPath, string $method = 'toArray', ?string $origin = null): array
+    public function map(TypeNode $type, PhpDocScope $scope, string $fieldPath, string $method = 'toArray', ?string $origin = null, ?callable $collectionElement = null): array
     {
         $this->warned = [];
         $this->method = $method;
         $this->origin = $origin;
+        $this->collectionElement = $collectionElement === null ? null : $collectionElement(...);
 
-        return $this->mapType($type, $scope, $fieldPath);
+        try {
+            return $this->mapType($type, $scope, $fieldPath);
+        } finally {
+            $this->collectionElement = null;
+        }
     }
 
     /**
@@ -214,6 +225,12 @@ final class PhpDocTypeMapper
         }
 
         if ($this->isCollection($fqcn)) {
+            $element = $this->collectionElement instanceof Closure ? ($this->collectionElement)($fieldPath) : null;
+
+            if ($element !== null) {
+                return ['kind' => 'array', 'of' => $element];
+            }
+
             $this->warn($type, $scope, $fieldPath, 'unknown[]');
 
             return ['kind' => 'array', 'of' => $this->ts('unknown')];

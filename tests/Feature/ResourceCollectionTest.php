@@ -9,6 +9,7 @@ use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
 use Tests\Fixtures\Resources\Collections\AttributeCollection;
 use Tests\Fixtures\Resources\Collections\CustomArrayCollection;
 use Tests\Fixtures\Resources\Collections\GadgetCollection;
+use Tests\Fixtures\Resources\Collections\MetaCollection;
 use Tests\Fixtures\Resources\Collections\NothingCollection;
 use Tests\Fixtures\Resources\Collections\WidgetCollection;
 use Tests\Fixtures\Resources\Collections\WidgetResource;
@@ -52,6 +53,29 @@ final class ResourceCollectionTest extends TestCase
             ['kind' => 'array', 'of' => ['kind' => 'resource', 'fqcn' => WidgetResource::class]],
             $this->resourceExtractor->extract(WidgetCollection::class)['shape']['type'] ?? null,
         );
+    }
+
+    public function test_a_documented_with_shape_is_a_with_type(): void
+    {
+        $extraction = $this->resourceExtractor->extract(MetaCollection::class);
+        $output = new TypeScriptRenderer()->renderResource(
+            $extraction,
+            [],
+            [],
+            [['name' => 'WidgetResource', 'fqcn' => WidgetResource::class], ['name' => 'MetaCollection', 'fqcn' => MetaCollection::class]],
+        );
+
+        $this->assertStringContainsString("import type { WidgetResource } from './WidgetResource';", $output);
+        $this->assertStringContainsString('export type MetaCollection = WidgetResource[];', $output);
+        $this->assertStringContainsString(
+            "export type MetaCollectionWith = {\n  meta: { points: number; next_key: string | null };\n  top?: WidgetResource;\n};\n",
+            $output,
+        );
+    }
+
+    public function test_a_with_with_no_documented_shape_adds_no_type(): void
+    {
+        $this->assertArrayNotHasKey('with', $this->resourceExtractor->extract(GadgetCollection::class));
     }
 
     public function test_collection_overriding_to_array_is_not_a_plain_list(): void

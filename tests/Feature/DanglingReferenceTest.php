@@ -64,6 +64,47 @@ final class DanglingReferenceTest extends TestCase
         $this->assertStringContainsString('relation "legacy"', $this->warnings[0]);
     }
 
+    public function test_a_model_in_the_type_map_is_its_mapped_type_with_no_warning(): void
+    {
+        // A model with no generated type of its own, like a vendor model (#274).
+        $this->typeScriptRenderer->modelTypeMap(['\\'.LegacyModel::class => '{ id: number } | { id: string }']);
+        $model = [
+            'name' => 'Post',
+            'fqcn' => Post::class,
+            'columns' => [['name' => 'id', 'type' => 'number', 'nullable' => false]],
+            'relationships' => [
+                ['name' => 'legacy', 'type' => 'belongsTo', 'related' => LegacyModel::class],
+                ['name' => 'legacies', 'type' => 'many', 'related' => LegacyModel::class],
+            ],
+        ];
+
+        $output = $this->typeScriptRenderer->renderModel($model, [], self::MODELS);
+        $resource = $this->typeScriptRenderer->renderResource([
+            'name' => 'PostResource',
+            'fqcn' => PostResource::class,
+            'shape' => ['kind' => 'shape', 'fields' => ['legacy' => LegacyModel::class.' | null']],
+        ], self::MODELS, [], self::RESOURCES);
+
+        $this->assertStringContainsString('  legacy?: ({ id: number } | { id: string }) | null;', $output);
+        $this->assertStringContainsString('  legacies?: ({ id: number } | { id: string })[];', $output);
+        $this->assertStringContainsString('  legacy: ({ id: number } | { id: string }) | null;', $resource);
+        $this->assertSame([], $this->warnings);
+    }
+
+    public function test_a_model_mapped_to_unknown_is_unknown_with_no_warning(): void
+    {
+        $this->typeScriptRenderer->modelTypeMap([LegacyModel::class => 'unknown']);
+        $model = [
+            'name' => 'Post',
+            'fqcn' => Post::class,
+            'columns' => [['name' => 'id', 'type' => 'number', 'nullable' => false]],
+            'relationships' => [['name' => 'legacies', 'type' => 'many', 'related' => LegacyModel::class]],
+        ];
+
+        $this->assertStringContainsString('  legacies?: unknown[];', $this->typeScriptRenderer->renderModel($model, [], self::MODELS));
+        $this->assertSame([], $this->warnings);
+    }
+
     public function test_resource_shape_referencing_a_skipped_resource_is_unknown(): void
     {
         $resource = [

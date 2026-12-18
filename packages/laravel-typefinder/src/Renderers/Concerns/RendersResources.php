@@ -21,15 +21,37 @@ use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
  */
 trait RendersResources
 {
+    /** @var ?array{resource: array, models: list<array>, enums: list<array>, resources: list<array>} the resource renderResource() is rendering, when it has a `with` type */
+    private ?array $resourceWith = null;
+
     /**
      * Render a JSON resource (.d.ts) file content.
      *
-     * @param  array{name: string, fqcn: string, shape: array}  $resource
+     * @param  array{name: string, fqcn: string, shape: array, with?: array}  $resource
      * @param  list<array>  $allModels
      * @param  list<array>  $allEnums
      * @param  list<array>  $allResources
      */
     public function renderResource(array $resource, array $allModels, array $allEnums, array $allResources): string
+    {
+        $this->resourceWith = isset($resource['with'])
+            ? ['resource' => $resource, 'models' => $allModels, 'enums' => $allEnums, 'resources' => $allResources]
+            : null;
+
+        try {
+            return $this->renderResourceType($resource, $allModels, $allEnums, $allResources);
+        } finally {
+            $this->resourceWith = null;
+        }
+    }
+
+    /**
+     * @param  array{name: string, fqcn: string, shape: array}  $resource
+     * @param  list<array>  $allModels
+     * @param  list<array>  $allEnums
+     * @param  list<array>  $allResources
+     */
+    private function renderResourceType(array $resource, array $allModels, array $allEnums, array $allResources): string
     {
         $imports = [];
         $name = $resource['name'];
@@ -338,6 +360,23 @@ trait RendersResources
      */
     protected function assembleResourceFile(array $imports, string $body): string
     {
+        // The keys with() adds, as `{Name}With` (#279).
+        if ($this->resourceWith !== null) {
+            ['resource' => $resource, 'models' => $models, 'enums' => $enums, 'resources' => $resources] = $this->resourceWith;
+            $lines = array_map(
+                fn (array $field): string => '  '.$this->renderObjectField(
+                    $field,
+                    $this->renderTypeNode($field['type'], $imports, $resource['fqcn'], $models, $enums, $resources),
+                ).';',
+                $resource['with']['fields'],
+            );
+            if ($resource['with']['open']) {
+                $lines[] = '  [key: string]: unknown;';
+            }
+
+            $body .= sprintf("\nexport type %sWith = %s;\n", $resource['name'], $lines === [] ? '{}' : "{\n".implode("\n", $lines)."\n}");
+        }
+
         $output = self::FILE_HEADER."\n".self::importBlock($imports);
 
         return $output.$body;

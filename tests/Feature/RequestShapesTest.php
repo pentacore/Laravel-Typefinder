@@ -4,14 +4,18 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\PostStatus;
 use Illuminate\Foundation\Http\FormRequest;
 use Pentacore\Typefinder\Extractors\RequestExtractor;
 use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
+use Tests\Fixtures\Enums\Issue117Priority;
 use Tests\Fixtures\RuleTypeRequests\ConfirmedRequest;
 use Tests\Fixtures\RuleTypeRequests\NestedShapesRequest;
 use Tests\Fixtures\RuleTypeRequests\OtherWarningRequest;
 use Tests\Fixtures\RuleTypeRequests\OverriddenKeysRequest;
 use Tests\Fixtures\RuleTypeRequests\RouteBranchRequest;
+use Tests\Fixtures\RuleTypeRequests\RuleArgumentBranchRequest;
+use Tests\Fixtures\RuleTypeRequests\RuleNarrowingBranchRequest;
 use Tests\Fixtures\RuleTypeRequests\TypedParameterRequest;
 use Tests\TestCase;
 
@@ -22,6 +26,12 @@ use Tests\TestCase;
  */
 final class RequestShapesTest extends TestCase
 {
+    /** The enums a rule may name: they get a generated type. */
+    private const array ENUMS = [
+        ['name' => 'PostStatus', 'fqcn' => PostStatus::class],
+        ['name' => 'Issue117Priority', 'fqcn' => Issue117Priority::class],
+    ];
+
     public function test_confirmation_keys_follow_the_confirmed_key(): void
     {
         $this->assertRendered(ConfirmedRequest::class, <<<'TS'
@@ -92,7 +102,7 @@ final class RequestShapesTest extends TestCase
 
     public function test_nullable_items_of_an_extracted_nested_type(): void
     {
-        $output = new TypeScriptRenderer()->renderRequest(new RequestExtractor()->extract(NestedShapesRequest::class), [], true);
+        $output = new TypeScriptRenderer()->renderRequest(new RequestExtractor()->extract(NestedShapesRequest::class), self::ENUMS, true);
 
         $this->assertStringContainsString('  objs: (NestedShapesRequestObjs | null)[] | Record<string, NestedShapesRequestObjs | null>;', $output);
         $this->assertStringContainsString('  grid?: (NestedShapesRequestGrid | null)[][] | Record<string, (NestedShapesRequestGrid | null)[]>;', $output);
@@ -131,6 +141,19 @@ final class RequestShapesTest extends TestCase
         );
     }
 
+    public function test_a_branch_that_only_configures_a_rule_object_does_not_warn(): void
+    {
+        $this->assertSame([], new RequestExtractor()->extract(RuleArgumentBranchRequest::class)['warnings'] ?? []);
+    }
+
+    public function test_a_branch_in_rule_arguments_that_shape_the_type_warns(): void
+    {
+        $this->assertSame(
+            ['RuleNarrowingBranchRequest: rules() branches on request state ($this->has(), $this->user(), $this->isMethod()), so the type follows the branch taken with no route, user or input bound; declare the fields with #[TypefinderOverrides] (a key ending in \'?\' is optional) if that is not the branch to type, which also silences this warning'],
+            new RequestExtractor()->extract(RuleNarrowingBranchRequest::class)['warnings'],
+        );
+    }
+
     public function test_a_user_or_route_value_passed_to_a_typed_parameter_is_null(): void
     {
         $this->assertRendered(TypedParameterRequest::class, <<<'TS'
@@ -156,7 +179,7 @@ final class RequestShapesTest extends TestCase
      */
     private function assertRendered(string $request, string $expected): void
     {
-        $output = new TypeScriptRenderer()->renderRequest(new RequestExtractor()->extract($request), []);
+        $output = new TypeScriptRenderer()->renderRequest(new RequestExtractor()->extract($request), self::ENUMS);
 
         $this->assertSame($expected, ltrim(str_replace(TypeScriptRenderer::FILE_HEADER, '', $output)));
     }

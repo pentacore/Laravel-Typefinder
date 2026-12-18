@@ -39,6 +39,12 @@ class TypeScriptRenderer
     /** @var array<string, true> warnings already given since the handler was set */
     private array $warned = [];
 
+    /** @var array<string, string> TypeScript types of models with no generated type, by class (#274) */
+    private array $modelTypeMap = [];
+
+    /** The request renderRequest() is rendering, named in its warnings. */
+    private ?string $requestFqcn = null;
+
     /**
      * Where warnings about the output go (a reference to a model, resource or
      * enum that gets no generated type is emitted as `unknown`). Setting it
@@ -50,6 +56,40 @@ class TypeScriptRenderer
     {
         $this->onWarn = $onWarn === null ? null : $onWarn(...);
         $this->warned = [];
+    }
+
+    /**
+     * The TypeScript type of each model that gets no generated type of its
+     * own, such as a vendor model a relation points at (`models.type_map`).
+     * A reference to one is that type, with no warning; `unknown` keeps it
+     * unknown but silences the warning.
+     *
+     * @param  array<array-key, mixed>  $map  class => TypeScript type
+     */
+    public function modelTypeMap(array $map): void
+    {
+        $this->modelTypeMap = [];
+
+        foreach ($map as $class => $type) {
+            if (is_string($class) && is_string($type) && trim($type) !== '') {
+                $this->modelTypeMap[ltrim($class, '\\')] = trim($type);
+            }
+        }
+    }
+
+    /**
+     * The mapped type of a model with no generated type, parenthesised when
+     * it is no single name, so `[]` and `| null` apply to all of it.
+     */
+    private function mappedModelType(string $fqcn): ?string
+    {
+        $type = $this->modelTypeMap[$fqcn] ?? null;
+
+        if ($type === null || preg_match('/^[A-Za-z_$][\w$.]*(<.*>)?$/', $type) === 1 && ! str_contains($type, '|')) {
+            return $type;
+        }
+
+        return '('.$type.')';
     }
 
     /**
@@ -458,6 +498,12 @@ class TypeScriptRenderer
         }
 
         if ($fqcn !== $selfFqcn && ! $this->isGenerated($fqcn, $all)) {
+            $mapped = is_subclass_of($fqcn, Model::class) ? $this->mappedModelType($fqcn) : null;
+
+            if ($mapped !== null) {
+                return $mapped;
+            }
+
             $this->warnNotGenerated($fqcn, $selfFqcn ?? $fromDir);
 
             return 'unknown';
@@ -477,6 +523,20 @@ class TypeScriptRenderer
      * @param  list<array>  $allEnums
      */
     public function renderRequest(array $request, array $allEnums, bool $extractNested = false): string
+    {
+        $this->requestFqcn = $request['fqcn'] ?? null;
+
+        try {
+            return $this->renderRequestType($request, $allEnums, $extractNested);
+        } finally {
+            $this->requestFqcn = null;
+        }
+    }
+
+    /**
+     * @param  list<array>  $allEnums
+     */
+    private function renderRequestType(array $request, array $allEnums, bool $extractNested): string
     {
         $name = $request['name'];
         $queryFields = $request['query'] ?? [];
@@ -533,8 +593,10 @@ class TypeScriptRenderer
 
     /**
      * Render a pivot type to a .d.ts file content string.
+     *
+     * @param  ?list<array>  $allEnums  null when not known: an enum cast is then imported unchecked
      */
-    public function renderPivot(array $pivot): string
+    public function renderPivot(array $pivot, ?array $allEnums = null): string
     {
         $lines = [];
         $seen = [];
@@ -548,7 +610,7 @@ class TypeScriptRenderer
             $seen[$column['name']] = true;
             $nullable = (bool) ($column['nullable'] ?? false);
             // A `using` pivot class's cast may name an enum.
-            $type = $this->resolveTypeString($column['type'], $nullable, [], $imports, 'models');
+            $type = $this->resolveTypeString($column['type'], $nullable, $allEnums, $imports, 'models');
             $lines[] = '  '.self::member(
                 (string) $column['name'],
                 self::appendNullable($type, $nullable),
@@ -751,13 +813,13 @@ TS;
     /**
      * Resolve a type value to a TypeScript type string.
      *
-     * @param  list<array>  $allEnums
+     * @param  ?list<array>  $allEnums  null when the caller does not know them
      * @param  list<string>  $imports  (passed by reference)
      */
     protected function resolveTypeString(
         mixed $type,
         bool $nullable,
-        array $allEnums,
+        ?array $allEnums,
         array &$imports,
         string $fromDir,
         ?string $selfFqcn = null,
@@ -771,10 +833,10 @@ TS;
 
         if (is_array($type)) {
             if (isset($type['enum'])) {
-                $enumName = $this->resolveEnumName($type['enum'], $allEnums);
-                $imports[] = sprintf("import type { %s } from '../enums';", $enumName);
+                // An enum outside the configured paths has no file to import: unknown, with a warning (#275).
+                $enumName = $this->resolveClassReference(ltrim((string) $type['enum'], '\\'), $fromDir, null, $allEnums, null, $imports, $selfFqcn) ?? 'unknown';
 
-                return $this->narrowEnum($enumName, $type);
+                return $enumName === 'unknown' ? $enumName : $this->narrowEnum($enumName, $type);
             }
 
             if (isset($type['phpdoc'])) {
@@ -782,8 +844,7 @@ TS;
             }
 
             if (isset($type['enumCollection'])) {
-                $enumName = $this->resolveEnumName($type['enumCollection'], $allEnums);
-                $imports[] = sprintf("import type { %s } from '../enums';", $enumName);
+                $enumName = $this->resolveClassReference(ltrim((string) $type['enumCollection'], '\\'), $fromDir, null, $allEnums, null, $imports, $selfFqcn) ?? 'unknown';
 
                 return $enumName.'[]';
             }
@@ -947,6 +1008,12 @@ TS;
         }
 
         if (! $this->isGenerated($fqcn, $allModels)) {
+            $mapped = $this->mappedModelType($fqcn);
+
+            if ($mapped !== null) {
+                return $mapped;
+            }
+
             $this->warnNotGenerated($fqcn, $referencedFrom);
 
             return 'unknown';
@@ -1011,7 +1078,7 @@ TS;
         $isObjectArray = $field['type'] === 'object-array';
 
         if ($field['type'] !== 'object' && ! $isObjectArray || ! isset($field['children'])) {
-            $typeStr = $this->resolveTypeString($field['type'], $nullable, $allEnums, $imports, 'requests');
+            $typeStr = $this->resolveTypeString($field['type'], $nullable, $allEnums, $imports, 'requests', $this->requestFqcn);
             $lines[] = sprintf('%s%s%s: %s;', $prefix, $key, $optional, self::appendNullable($typeStr, $nullable));
 
             return;

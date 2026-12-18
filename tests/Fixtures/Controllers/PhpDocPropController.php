@@ -36,6 +36,13 @@ class PhpDocPropController
         'classStringList' => 'list<'.User::class.'>',
         'tsQuotesAndArrow' => "{ label: 'a}b' | \"it\\\"s\" | `x>`; run: () => void }",
         'classStringNullable' => '?'.UserResource::class,
+        'bareResource' => 'UserResource',
+        'bareNullable' => 'UserResource | null',
+        'bareModelList' => 'User[]',
+        'bareInTypeScript' => 'Record<string, UserResource>',
+        'bareNotImported' => 'CategoryResource',
+        'bareInQuotes' => "'User' | 'UserResource'",
+        'bareKey' => '{ User: User; UserResource?: number }',
     ])]
     public function show(): void {}
 
