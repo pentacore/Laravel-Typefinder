@@ -31,12 +31,6 @@ parameters:
 			path: packages/laravel-typefinder/src/Analysis/ResourceDrift.php
 
 		-
-			message: '#^Strict comparison using \!\=\= between non\-empty\-list\<non\-falsy\-string\> and array\{\} will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 4
-			path: packages/laravel-typefinder/src/Analysis/ResourceDrift.php
-
-		-
 			message: '#^Call to method Pentacore\\Typefinder\\Analysis\\ReturnedArrayReader\:\:isThisCall\(\) with PhpParser\\Node\\Expr and ''mergeUnless'' will always evaluate to false\.$#'
 			identifier: method.impossibleType
 			count: 2
