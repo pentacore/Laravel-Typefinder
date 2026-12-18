@@ -195,7 +195,7 @@ final class PagePropType
      */
     private function isClass(string $name, PhpDocScope $scope): bool
     {
-        $fqcn = $scope?->resolveName($name);
+        $fqcn = $scope->resolveName($name);
 
         try {
             return $fqcn !== null && (class_exists($fqcn) || interface_exists($fqcn));
@@ -256,7 +256,7 @@ final class PagePropType
         return (string) preg_replace_callback(
             '/([\'"`])(?:\\\\.|(?!\1).)*\1|(?<![\\\\\w$.])[A-Za-z_]\w*(?![\w\\\\]|\s*\??:)/s',
             function (array $match) use ($scope): string {
-                if (isset($match[1]) && $match[1] !== '') {
+                if (isset($match[1])) {
                     return $match[0];
                 }
 

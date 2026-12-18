@@ -221,9 +221,8 @@ final class PhpDocShapeResolver
 
         return function (string $fieldPath) use ($declaring, &$elements): ?array {
             if ($elements === null) {
-                $elements = [];
                 $literal = class_exists($declaring) ? $this->literalShapeResolver->resolve(new ReflectionClass($declaring)) : null;
-                self::collectElements($literal, '', $elements);
+                $elements = self::collectElements($literal, '');
             }
 
             return $elements[$fieldPath] ?? null;
@@ -231,25 +230,32 @@ final class PhpDocShapeResolver
     }
 
     /**
+     * The array-of-resource values in a literal shape, by field path.
+     *
      * @param  ?array<string, mixed>  $type
-     * @param  array<string, array<string, mixed>>  $elements
+     * @return array<string, array<string, mixed>>
      */
-    private static function collectElements(?array $type, string $path, array &$elements): void
+    private static function collectElements(?array $type, string $path): array
     {
         if (($type['kind'] ?? null) !== 'object') {
-            return;
+            return [];
         }
+
+        $elements = [];
 
         foreach ($type['fields'] as $field) {
             $fieldPath = $path === '' ? (string) $field['name'] : $path.'.'.$field['name'];
             $value = $field['type'];
+            $of = $value['of'] ?? null;
 
-            if (($value['kind'] ?? null) === 'array' && ($value['of']['kind'] ?? null) === 'resource') {
-                $elements[$fieldPath] = $value['of'];
+            if (($value['kind'] ?? null) === 'array' && is_array($of) && ($of['kind'] ?? null) === 'resource') {
+                $elements[$fieldPath] = $of;
             }
 
-            self::collectElements($value, $fieldPath, $elements);
+            $elements += self::collectElements($value, $fieldPath);
         }
+
+        return $elements;
     }
 
     /**

@@ -69,8 +69,10 @@ final class RequestStateBranches
         $conditions = [];
         $configuring = [];
 
-        foreach ($finder->find($method->stmts, self::configuresRule(...)) as $call) {
-            /** @var MethodCall|NullsafeMethodCall|StaticCall|New_ $call */
+        /** @var list<MethodCall|NullsafeMethodCall|StaticCall|New_> $calls */
+        $calls = $finder->find($method->stmts, self::configuresRule(...));
+
+        foreach ($calls as $call) {
             foreach ($finder->find($call->getArgs(), static fn (): bool => true) as $inner) {
                 $configuring[spl_object_id($inner)] = true;
             }

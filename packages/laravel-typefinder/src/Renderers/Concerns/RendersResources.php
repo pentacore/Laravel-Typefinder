@@ -27,7 +27,7 @@ trait RendersResources
     /**
      * Render a JSON resource (.d.ts) file content.
      *
-     * @param  array{name: string, fqcn: string, shape: array}  $resource
+     * @param  array{name: string, fqcn: string, shape: array, with?: array}  $resource
      * @param  list<array>  $allModels
      * @param  list<array>  $allEnums
      * @param  list<array>  $allResources
