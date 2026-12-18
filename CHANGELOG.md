@@ -1,3 +1,17 @@
+## [8.8.0](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.6...v8.8.0) (2026-12-18)
+
+### Features
+
+* map models with no generated type to a TypeScript type with models.type_map ([#274](https://github.com/pentacore/Laravel-Typefinder/issues/274)) ([7e58825](https://github.com/pentacore/Laravel-Typefinder/commit/7e58825f553bd741015910c05dc2854b32ba29b2))
+* type the keys a resource's with() documents as {Name}With ([#279](https://github.com/pentacore/Laravel-Typefinder/issues/279)) ([4125bfe](https://github.com/pentacore/Laravel-Typefinder/commit/4125bfe211bdc78a4b7dfe295dda49aaf49a7982))
+
+### Bug Fixes
+
+* do not warn for a request-state branch that only configures a rule object ([#277](https://github.com/pentacore/Laravel-Typefinder/issues/277)) ([2e03694](https://github.com/pentacore/Laravel-Typefinder/commit/2e036949fd1dbb0ea075ca03cd1ca0b21a819637))
+* import a bare model, enum or resource name in a page prop ([#278](https://github.com/pentacore/Laravel-Typefinder/issues/278)) ([2ba1069](https://github.com/pentacore/Laravel-Typefinder/commit/2ba1069a589cbfa89bfb907742a84807f27d23bd))
+* type a bare resource collection key from the collection call in toArray() ([#276](https://github.com/pentacore/Laravel-Typefinder/issues/276)) ([e6f639f](https://github.com/pentacore/Laravel-Typefinder/commit/e6f639f48df4f14cf4f3cc0f7098575a56be0dad))
+* type a rule enum that gets no generated type as unknown, with a warning ([#275](https://github.com/pentacore/Laravel-Typefinder/issues/275)) ([1fd4533](https://github.com/pentacore/Laravel-Typefinder/commit/1fd453378cc8f50779a803126d4e7dbcc96c146d))
+
 ## [8.7.6](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.5...v8.7.6) (2026-12-16)
 
 ### Bug Fixes
