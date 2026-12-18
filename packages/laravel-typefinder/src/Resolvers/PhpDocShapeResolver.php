@@ -6,6 +6,7 @@ namespace Pentacore\Typefinder\Resolvers;
 
 use Closure;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Http\Resources\Json\ResourceCollection;
 use Pentacore\Typefinder\Analysis\ReturnedArray;
 use Pentacore\Typefinder\Analysis\ReturnedArrayReader;
 use Pentacore\Typefinder\Analysis\ReturnedPart;
@@ -103,6 +104,32 @@ final class PhpDocShapeResolver
         $type = $this->tierFour($resource, $resource->getName(), 0, [], $scopes, allowShapeUnion: true);
 
         return ($type['kind'] ?? null) === 'object' ? $this->settle($type, $resource->getName()) : $type;
+    }
+
+    /**
+     * The top-level keys `with()` adds to the response (#279): the
+     * `@return array{…}` shape documented on a `with()` the resource or a
+     * parent of it declares. Null when there is none: Laravel's own
+     * `with()` returns the runtime `additional()` data, which has no type.
+     *
+     * @param  ReflectionClass<object>  $resource
+     * @return ?array<string, mixed> an `object` node
+     */
+    public function resolveWith(ReflectionClass $resource): ?array
+    {
+        $located = $resource->isAbstract() ? null : $this->locateMethod($resource->getName(), 'with');
+
+        if ($located === null || in_array($located['context'], [JsonResource::class, ResourceCollection::class], true)) {
+            return null;
+        }
+
+        $scopes = [];
+        $type = $this->docs->returnType($this->docs->parseDoc($located['node']->getDocComment()?->getText()));
+        $scope = $type instanceof TypeNode ? $this->docs->scopeFor($located['owner'], $resource->getName(), $scopes) : null;
+        $shape = $type instanceof TypeNode && $scope instanceof PhpDocScope ? $this->docs->shapeOf($type, $scope) : null;
+        $mapped = $shape === null ? null : $this->phpDocTypeMapper->map($shape[0], $shape[1], '', 'with');
+
+        return ($mapped['kind'] ?? null) === 'object' ? $mapped : null;
     }
 
     /**

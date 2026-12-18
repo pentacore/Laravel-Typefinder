@@ -368,6 +368,31 @@ Classes extending `JsonResource`. The type comes from the first of these that ap
 
 `#[TypefinderIgnore]` skips a resource before any of these run.
 
+In a documented shape, a key typed as a bare `AnonymousResourceCollection` (or another collection with no generic argument) takes its element from the `XResource::collection(…)` call that builds it in `toArray()`, so `versions?: AnonymousResourceCollection` with `'versions' => VersionResource::collection(…)` is `versions?: VersionResource[]`. `AnonymousResourceCollection<VersionResource>` works too.
+
+The top-level keys a resource's `with()` adds to the response are typed from a `@return array{…}` shape on it, as a second type in the file named `{Name}With`. Combine it with the helper for the response you send; keys such as `meta` merge with the helper's:
+
+```php
+final class PostCollection extends ResourceCollection
+{
+    /** @return array{meta: array{points: float, next_key: string|null}} */
+    public function with(Request $request): array { /* … */ }
+}
+```
+
+```ts
+export type PostCollection = PostResource[];
+
+export type PostCollectionWith = {
+  meta: { points: number; next_key: string | null };
+};
+
+// at the fetch site
+type Response = PaginatedResourceCollection<PostResource> & PostCollectionWith;
+```
+
+Data added at runtime with `->additional([...])` has no type.
+
 A documented shape is what the API returns, so it beats the name convention:
 
 ```php
