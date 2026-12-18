@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Enums\PostStatus;
+use App\Http\Resources\CategoryResource;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use Pentacore\Typefinder\Extractors\ControllerExtractor;
@@ -32,7 +33,7 @@ final class PagePropTypeTest extends TestCase
         parent::setUp();
 
         $extractor = new ControllerExtractor(
-            new GeneratedClasses([User::class], [PostStatus::class], [UserResource::class]),
+            new GeneratedClasses([User::class], [PostStatus::class], [UserResource::class, CategoryResource::class]),
             function (string $warning): void {
                 $this->warnings[] = $warning;
             },
@@ -63,6 +64,35 @@ final class PagePropTypeTest extends TestCase
         $this->assertSame('\\'.UserResource::class.' | null', $props['editor']);
         $this->assertSame('\\'.User::class.'[]', $props['classStringList']);
         $this->assertSame('\\'.UserResource::class.' | null', $props['classStringNullable']);
+    }
+
+    public function test_bare_model_enum_and_resource_names_are_qualified(): void
+    {
+        $props = $this->props['PhpDoc/Show'];
+
+        $this->assertSame('\\'.UserResource::class, $props['bareResource']);
+        $this->assertSame('\\'.UserResource::class.' | null', $props['bareNullable']);
+        $this->assertSame('\\'.User::class.'[]', $props['bareModelList']);
+        $this->assertSame('Record<string, \\'.UserResource::class.'>', $props['bareInTypeScript']);
+        // Not imported by the controller: matched by name against the generated resources.
+        $this->assertSame('\\'.CategoryResource::class, $props['bareNotImported']);
+        $this->assertSame("'User' | 'UserResource'", $props['bareInQuotes']);
+        $this->assertSame('{ User: \\'.User::class.'; UserResource?: number }', $props['bareKey']);
+    }
+
+    public function test_a_bare_resource_name_is_imported_in_pages_d_ts(): void
+    {
+        $output = new TypeScriptRenderer()->renderPages(
+            [['component' => 'PhpDoc/Show', 'props' => $this->props['PhpDoc/Show'], 'optional' => [], 'source' => 'x']],
+            [['name' => 'User', 'fqcn' => User::class]],
+            [['name' => 'PostStatus', 'fqcn' => PostStatus::class]],
+            [['name' => 'UserResource', 'fqcn' => UserResource::class], ['name' => 'CategoryResource', 'fqcn' => CategoryResource::class]],
+        );
+
+        $this->assertMatchesRegularExpression("/import type \\{[^}]*\\bCategoryResource\\b[^}]*\\} from '.\\/resources';/", $output);
+        $this->assertMatchesRegularExpression("/import type \\{[^}]*\\bUserResource\\b[^}]*\\} from '.\\/resources';/", $output);
+        $this->assertStringContainsString('bareModelList: User[]', $output);
+        $this->assertStringContainsString('bareInTypeScript: Record<string, UserResource>', $output);
     }
 
     public function test_typescript_and_class_strings_are_kept_as_written(): void
