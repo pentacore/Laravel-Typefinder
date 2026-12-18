@@ -1,3 +1,9 @@
+## [8.8.1](https://github.com/pentacore/Laravel-Typefinder/compare/v8.8.0...v8.8.1) (2026-12-18)
+
+### Bug Fixes
+
+* type a page prop passed as a resource's resolve() array unwrapped ([#287](https://github.com/pentacore/Laravel-Typefinder/issues/287)) ([6eb3ea3](https://github.com/pentacore/Laravel-Typefinder/commit/6eb3ea3c11cca75a23d7e8f82ee8a51c356b8117))
+
 ## [8.8.0](https://github.com/pentacore/Laravel-Typefinder/compare/v8.7.6...v8.8.0) (2026-12-18)
 
 ### Features
