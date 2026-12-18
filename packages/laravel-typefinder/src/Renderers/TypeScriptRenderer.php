@@ -39,6 +39,9 @@ class TypeScriptRenderer
     /** @var array<string, true> warnings already given since the handler was set */
     private array $warned = [];
 
+    /** @var array<string, string> TypeScript types of models with no generated type, by class (#274) */
+    private array $modelTypeMap = [];
+
     /** The request renderRequest() is rendering, named in its warnings. */
     private ?string $requestFqcn = null;
 
@@ -53,6 +56,40 @@ class TypeScriptRenderer
     {
         $this->onWarn = $onWarn === null ? null : $onWarn(...);
         $this->warned = [];
+    }
+
+    /**
+     * The TypeScript type of each model that gets no generated type of its
+     * own, such as a vendor model a relation points at (`models.type_map`).
+     * A reference to one is that type, with no warning; `unknown` keeps it
+     * unknown but silences the warning.
+     *
+     * @param  array<array-key, mixed>  $map  class => TypeScript type
+     */
+    public function modelTypeMap(array $map): void
+    {
+        $this->modelTypeMap = [];
+
+        foreach ($map as $class => $type) {
+            if (is_string($class) && is_string($type) && trim($type) !== '') {
+                $this->modelTypeMap[ltrim($class, '\\')] = trim($type);
+            }
+        }
+    }
+
+    /**
+     * The mapped type of a model with no generated type, parenthesised when
+     * it is no single name, so `[]` and `| null` apply to all of it.
+     */
+    private function mappedModelType(string $fqcn): ?string
+    {
+        $type = $this->modelTypeMap[$fqcn] ?? null;
+
+        if ($type === null || preg_match('/^[A-Za-z_$][\w$.]*(<.*>)?$/', $type) === 1 && ! str_contains($type, '|')) {
+            return $type;
+        }
+
+        return '('.$type.')';
     }
 
     /**
@@ -461,6 +498,12 @@ class TypeScriptRenderer
         }
 
         if ($fqcn !== $selfFqcn && ! $this->isGenerated($fqcn, $all)) {
+            $mapped = is_subclass_of($fqcn, Model::class) ? $this->mappedModelType($fqcn) : null;
+
+            if ($mapped !== null) {
+                return $mapped;
+            }
+
             $this->warnNotGenerated($fqcn, $selfFqcn ?? $fromDir);
 
             return 'unknown';
@@ -965,6 +1008,12 @@ TS;
         }
 
         if (! $this->isGenerated($fqcn, $allModels)) {
+            $mapped = $this->mappedModelType($fqcn);
+
+            if ($mapped !== null) {
+                return $mapped;
+            }
+
             $this->warnNotGenerated($fqcn, $referencedFrom);
 
             return 'unknown';

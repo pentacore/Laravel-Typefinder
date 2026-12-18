@@ -196,6 +196,7 @@ final class Generator
     private function emit(ExtractionCache $extractionCache, array $roots, OutputTree $outputTree, callable $warn): array
     {
         $this->typeScriptRenderer->onWarn($warn);
+        $this->typeScriptRenderer->modelTypeMap((array) config('typefinder.models.type_map', []));
 
         $sets = array_fill_keys(Categories::ALL, []);
         foreach ($roots as $category => $dirs) {

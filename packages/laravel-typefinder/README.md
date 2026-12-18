@@ -160,6 +160,16 @@ Types represent the default JSON-serializable shape of an Eloquent model — the
 
 Relations are found by calling each relation method on a blank model. A method that throws there (it reads the model's data or another relation, as Passport's `Token::user()` does) is typed from its `@return` tag instead, such as `@return BelongsTo<User, $this>`; without one it is left out with a warning. The tag cannot stand in for a `morphTo` or a `belongsToMany` / `morphToMany`, which need the relation itself. A relation to a model with no generated type is typed as the one generated model that extends it, if there is exactly one: `BelongsTo<Illuminate\Foundation\Auth\User, $this>` becomes your `User`.
 
+Any other model with no generated type, such as a vendor model (`Laravel\Passkeys\Passkey` behind Fortify's `passkeys()` relation), is `unknown` with a warning, which fails `--strict`. Give it a type in `typefinder.models.type_map`; a reference to it (a relation, a resource shape, a page prop) is then that type, with no warning. Map it to `'unknown'` to keep it unknown and only silence the warning:
+
+```php
+'models' => [
+    'type_map' => [
+        \Laravel\Passkeys\Passkey::class => '{ id: number; name: string; created_at: string | null }',
+    ],
+],
+```
+
 Each model file also contains `{Model}Create` and `{Model}Update` companion types derived from the same metadata (unless you disable `emit_write_shapes` in config). Create shapes omit server-filled fields (primary key, timestamps) and make a column optional when it is nullable or has a default (a database default, or a non-null entry in the model's `$attributes`); Update shapes make every field optional and drop immutable columns.
 
 ```typescript
@@ -702,6 +712,7 @@ return [
         'emit_write_shapes' => true,
         'respect_mass_assignment' => true,
         'immutable_on_update' => ['id', 'created_at', 'updated_at', 'deleted_at'],
+        'type_map' => [],
     ],
 
     'enums' => [

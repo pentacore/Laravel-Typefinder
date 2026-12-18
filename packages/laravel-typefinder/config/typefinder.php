@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     /*
     |--------------------------------------------------------------------------
@@ -54,6 +56,15 @@ return [
         // Columns excluded from the Update shape. Merged with each model's
         // #[TypefinderWriteShape(immutableOnUpdate: [...])] list.
         'immutable_on_update' => ['id', 'created_at', 'updated_at', 'deleted_at'],
+
+        // TypeScript types for models that get no generated type, such as a
+        // vendor model a relation points at (Laravel\Passkeys\Passkey). A
+        // reference to one is emitted as its type here instead of `unknown`
+        // with a warning; map it to 'unknown' to keep it unknown and silence
+        // the warning (so --strict passes).
+        'type_map' => [
+            // \Laravel\Passkeys\Passkey::class => '{ id: number; name: string }',
+        ],
     ],
 
     /*
