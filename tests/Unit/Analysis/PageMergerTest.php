@@ -28,6 +28,7 @@ final class PageMergerTest extends TestCase
             'component' => 'Posts/Form',
             'props' => ['title' => 'string', 'post' => 'Acme\\Post', 'draft' => 'boolean'],
             'optional' => ['draft', 'post'],
+            'resolved' => [],
             'source' => 'A::edit, A::create',
         ]], $merged);
     }
