@@ -19,10 +19,6 @@ updates:
       npm-minor-patch:
         update-types: ["minor", "patch"]
     ignore:
-      # v10 needs conventional-changelog-writer 9, which only ships with
-      # @semantic-release/release-notes-generator 15 (beta). Lift once 15 is stable.
-      - dependency-name: "conventional-changelog-conventionalcommits"
-        update-types: ["version-update:semver-major"]
       # TS 7 (native port) has no classic compiler API; typescript-eslint and
       # vite-plugin-dts still need TS 6. Lift once they support 7.
       - dependency-name: "typescript"
