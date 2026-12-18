@@ -14,6 +14,8 @@ use Tests\Fixtures\RuleTypeRequests\NestedShapesRequest;
 use Tests\Fixtures\RuleTypeRequests\OtherWarningRequest;
 use Tests\Fixtures\RuleTypeRequests\OverriddenKeysRequest;
 use Tests\Fixtures\RuleTypeRequests\RouteBranchRequest;
+use Tests\Fixtures\RuleTypeRequests\RuleArgumentBranchRequest;
+use Tests\Fixtures\RuleTypeRequests\RuleNarrowingBranchRequest;
 use Tests\Fixtures\RuleTypeRequests\TypedParameterRequest;
 use Tests\TestCase;
 
@@ -136,6 +138,19 @@ final class RequestShapesTest extends TestCase
         $this->assertSame(
             ['RouteBranchRequest: rules() branches on request state (request(), $this->route()), so the type follows the branch taken with no route, user or input bound; declare the fields with #[TypefinderOverrides] (a key ending in \'?\' is optional) if that is not the branch to type, which also silences this warning'],
             $result['warnings'],
+        );
+    }
+
+    public function test_a_branch_that_only_configures_a_rule_object_does_not_warn(): void
+    {
+        $this->assertSame([], new RequestExtractor()->extract(RuleArgumentBranchRequest::class)['warnings'] ?? []);
+    }
+
+    public function test_a_branch_in_rule_arguments_that_shape_the_type_warns(): void
+    {
+        $this->assertSame(
+            ['RuleNarrowingBranchRequest: rules() branches on request state ($this->has(), $this->user(), $this->isMethod()), so the type follows the branch taken with no route, user or input bound; declare the fields with #[TypefinderOverrides] (a key ending in \'?\' is optional) if that is not the branch to type, which also silences this warning'],
+            new RequestExtractor()->extract(RuleNarrowingBranchRequest::class)['warnings'],
         );
     }
 

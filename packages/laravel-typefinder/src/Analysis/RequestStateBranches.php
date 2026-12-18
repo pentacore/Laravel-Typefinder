@@ -9,9 +9,11 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\Match_;
 use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\NullsafePropertyFetch;
 use PhpParser\Node\Expr\PropertyFetch;
+use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
@@ -28,11 +30,24 @@ use ReflectionClass;
  * a ternary or a `match`. Typefinder calls `rules()` with no route, user or
  * input, so such a `rules()` is typed from one branch only.
  *
+ * A branch that only configures a rule object is left out (#277): one in
+ * the arguments of `Rule::unique()` / `Rule::exists()`, `new Unique()` /
+ * `new Exists()`, or a method chained on a rule built by a static call or
+ * `new` (`->where()`, `->ignore()`, `->min()`). Such arguments cannot change
+ * the keys or the type, except `->only()` / `->except()`, which narrow an
+ * enum rule.
+ *
  * Reads only the `rules()` method itself. Never evaluates anything.
  */
 final class RequestStateBranches
 {
     private const array STATE_FUNCTIONS = ['request', 'auth', 'route'];
+
+    /** Rules whose arguments name a table, column or ID, never a type. */
+    private const array DATABASE_RULES = ['unique', 'exists'];
+
+    /** Chained methods whose arguments narrow the type (an enum rule's cases). */
+    private const array NARROWING_METHODS = ['only', 'except'];
 
     /**
      * @param  ReflectionClass<object>  $request
@@ -52,9 +67,21 @@ final class RequestStateBranches
 
         $finder = new NodeFinder;
         $conditions = [];
+        $configuring = [];
+
+        foreach ($finder->find($method->stmts, self::configuresRule(...)) as $call) {
+            /** @var MethodCall|NullsafeMethodCall|StaticCall|New_ $call */
+            foreach ($finder->find($call->getArgs(), static fn (): bool => true) as $inner) {
+                $configuring[spl_object_id($inner)] = true;
+            }
+        }
 
         foreach ($finder->find($method->stmts, static fn (Node $node): bool => $node instanceof If_ || $node instanceof ElseIf_ || $node instanceof Ternary || $node instanceof Match_) as $branch) {
             /** @var If_|ElseIf_|Ternary|Match_ $branch */
+            if (isset($configuring[spl_object_id($branch)])) {
+                continue;
+            }
+
             $conditions[] = $branch->cond;
 
             if ($branch instanceof Match_) {
@@ -73,6 +100,39 @@ final class RequestStateBranches
         }
 
         return array_values(array_unique($reads));
+    }
+
+    /**
+     * Whether the node is a call whose arguments only configure a rule object.
+     */
+    private static function configuresRule(Node $node): bool
+    {
+        if ($node instanceof StaticCall) {
+            return $node->class instanceof Name
+                && $node->class->getLast() === 'Rule'
+                && $node->name instanceof Identifier
+                && in_array($node->name->toLowerString(), self::DATABASE_RULES, true);
+        }
+
+        if ($node instanceof New_) {
+            return $node->class instanceof Name
+                && in_array(strtolower($node->class->getLast()), self::DATABASE_RULES, true);
+        }
+
+        if (! $node instanceof MethodCall && ! $node instanceof NullsafeMethodCall) {
+            return false;
+        }
+
+        if ($node->name instanceof Identifier && in_array($node->name->toLowerString(), self::NARROWING_METHODS, true)) {
+            return false;
+        }
+
+        $root = $node->var;
+        while ($root instanceof MethodCall || $root instanceof NullsafeMethodCall) {
+            $root = $root->var;
+        }
+
+        return $root instanceof StaticCall || $root instanceof New_;
     }
 
     private static function isStateRead(Node $node): bool
