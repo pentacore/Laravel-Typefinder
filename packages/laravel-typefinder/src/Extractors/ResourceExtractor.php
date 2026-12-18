@@ -50,9 +50,27 @@ class ResourceExtractor
     }
 
     /**
-     * @return ?array{name: string, fqcn: class-string, shape: array}
+     * The resource's type, plus the keys its `with()` documents (#279).
+     *
+     * @return ?array{name: string, fqcn: class-string, shape: array, with?: array<string, mixed>}
      */
     public function extract(string $resourceClass): ?array
+    {
+        $entry = $this->extractShape($resourceClass);
+
+        if ($entry === null) {
+            return null;
+        }
+
+        $with = $this->phpDocShapeResolver->resolveWith(new ReflectionClass($resourceClass));
+
+        return $with === null ? $entry : $entry + ['with' => $with];
+    }
+
+    /**
+     * @return ?array{name: string, fqcn: class-string, shape: array}
+     */
+    private function extractShape(string $resourceClass): ?array
     {
         $reflectionClass = new ReflectionClass($resourceClass);
 

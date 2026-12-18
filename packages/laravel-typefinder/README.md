@@ -160,6 +160,16 @@ Types represent the default JSON-serializable shape of an Eloquent model — the
 
 Relations are found by calling each relation method on a blank model. A method that throws there (it reads the model's data or another relation, as Passport's `Token::user()` does) is typed from its `@return` tag instead, such as `@return BelongsTo<User, $this>`; without one it is left out with a warning. The tag cannot stand in for a `morphTo` or a `belongsToMany` / `morphToMany`, which need the relation itself. A relation to a model with no generated type is typed as the one generated model that extends it, if there is exactly one: `BelongsTo<Illuminate\Foundation\Auth\User, $this>` becomes your `User`.
 
+Any other model with no generated type, such as a vendor model (`Laravel\Passkeys\Passkey` behind Fortify's `passkeys()` relation), is `unknown` with a warning, which fails `--strict`. Give it a type in `typefinder.models.type_map`; a reference to it (a relation, a resource shape, a page prop) is then that type, with no warning. Map it to `'unknown'` to keep it unknown and only silence the warning:
+
+```php
+'models' => [
+    'type_map' => [
+        \Laravel\Passkeys\Passkey::class => '{ id: number; name: string; created_at: string | null }',
+    ],
+],
+```
+
 Each model file also contains `{Model}Create` and `{Model}Update` companion types derived from the same metadata (unless you disable `emit_write_shapes` in config). Create shapes omit server-filled fields (primary key, timestamps) and make a column optional when it is nullable or has a default (a database default, or a non-null entry in the model's `$attributes`); Update shapes make every field optional and drop immutable columns.
 
 ```typescript
@@ -358,6 +368,31 @@ Classes extending `JsonResource`. The type comes from the first of these that ap
 
 `#[TypefinderIgnore]` skips a resource before any of these run.
 
+In a documented shape, a key typed as a bare `AnonymousResourceCollection` (or another collection with no generic argument) takes its element from the `XResource::collection(…)` call that builds it in `toArray()`, so `versions?: AnonymousResourceCollection` with `'versions' => VersionResource::collection(…)` is `versions?: VersionResource[]`. `AnonymousResourceCollection<VersionResource>` works too.
+
+The top-level keys a resource's `with()` adds to the response are typed from a `@return array{…}` shape on it, as a second type in the file named `{Name}With`. Combine it with the helper for the response you send; keys such as `meta` merge with the helper's:
+
+```php
+final class PostCollection extends ResourceCollection
+{
+    /** @return array{meta: array{points: float, next_key: string|null}} */
+    public function with(Request $request): array { /* … */ }
+}
+```
+
+```ts
+export type PostCollection = PostResource[];
+
+export type PostCollectionWith = {
+  meta: { points: number; next_key: string | null };
+};
+
+// at the fetch site
+type Response = PaginatedResourceCollection<PostResource> & PostCollectionWith;
+```
+
+Data added at runtime with `->additional([...])` has no type.
+
 A documented shape is what the API returns, so it beats the name convention:
 
 ```php
@@ -474,7 +509,7 @@ A prop's type can also be written as a PHPDoc type. It is converted to TypeScrip
 ])]
 ```
 
-A type is read as PHPDoc only when it uses PHPDoc-only syntax (an array shape, `?T`, `int`, `float`, `bool`, `mixed`, `list<…>`, `array<…>`, a hyphenated keyword such as `non-empty-string`) and no TypeScript-only name (`number`, `unknown`, `Record<…>`, a helper type); otherwise it is TypeScript and written as-is. A type that mixes the two (`array<string, number>`), is empty or has unbalanced brackets becomes `unknown` with a warning, so `--strict` fails on it, as does a PHPDoc type Typefinder cannot express (`callable`).
+A type is read as PHPDoc only when it uses PHPDoc-only syntax (an array shape, `?T`, `int`, `float`, `bool`, `mixed`, `list<…>`, `array<…>`, a hyphenated keyword such as `non-empty-string`) and no TypeScript-only name (`number`, `unknown`, `Record<…>`, a helper type); otherwise it is TypeScript and written as-is, except that a bare model, enum or resource name in it (`'team' => 'TeamResource'`, `'Record<string, User>'`) is resolved like a class-string and imported: through the controller's imports, else as the one generated type of that name. A type that mixes the two (`array<string, number>`), is empty or has unbalanced brackets becomes `unknown` with a warning, so `--strict` fails on it, as does a PHPDoc type Typefinder cannot express (`callable`).
 
 `pages.d.ts` also declares `SharedPageProps`, the props every page gets: Inertia's `errors` (`Record<string, string>`) and each key the `share()` method of your Inertia middleware (classes under `app/Http/Middleware` extending `Inertia\Middleware`) returns. It is written whenever the Inertia category is enabled, with an empty `PageProps` when no action is tagged, so `SharedPageProps` can be used without `#[TypefinderPage]`. Keys are `unknown` unless `share()` documents them:
 
@@ -702,6 +737,7 @@ return [
         'emit_write_shapes' => true,
         'respect_mass_assignment' => true,
         'immutable_on_update' => ['id', 'created_at', 'updated_at', 'deleted_at'],
+        'type_map' => [],
     ],
 
     'enums' => [

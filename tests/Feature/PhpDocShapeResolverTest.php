@@ -21,6 +21,7 @@ use RuntimeException;
 use Tests\Fixtures\Resources\PhpDoc\AliasedShapeResource;
 use Tests\Fixtures\Resources\PhpDoc\BrokenDocResource;
 use Tests\Fixtures\Resources\PhpDoc\BrokenPhpstanReturnWithStubResource;
+use Tests\Fixtures\Resources\PhpDoc\CollectionKeysResource;
 use Tests\Fixtures\Resources\PhpDoc\Composition\ChainAtLimitResource;
 use Tests\Fixtures\Resources\PhpDoc\Composition\ChainTooDeepResource;
 use Tests\Fixtures\Resources\PhpDoc\Composition\DocumentedDelegatingResource;
@@ -91,6 +92,22 @@ final class PhpDocShapeResolverTest extends TestCase
         }
 
         parent::tearDown();
+    }
+
+    public function test_a_bare_resource_collection_takes_its_element_from_the_collection_call(): void
+    {
+        $type = $this->phpDocShapeResolver->resolve(new ReflectionClass(CollectionKeysResource::class));
+        $fields = array_column($type['fields'], 'type', 'name');
+        $posts = ['kind' => 'array', 'of' => ['kind' => 'resource', 'fqcn' => PostResource::class]];
+
+        $this->assertSame($posts, $fields['posts']);
+        $this->assertSame(['kind' => 'array', 'of' => ['kind' => 'resource', 'fqcn' => UserResource::class]], $fields['users']);
+        $this->assertSame($posts, $fields['keyed']);
+        $this->assertSame($posts, array_column($fields['nested']['fields'], 'type', 'name')['posts']);
+        // Built by no collection call: unknown[], with the warning.
+        $this->assertSame(['kind' => 'array', 'of' => ['kind' => 'ts', 'ts' => 'unknown']], $fields['other']);
+        $this->assertCount(1, $this->warnings);
+        $this->assertStringContainsString('"other"', $this->warnings[0]);
     }
 
     public function test_phpstan_return_beats_psalm_return_and_return(): void

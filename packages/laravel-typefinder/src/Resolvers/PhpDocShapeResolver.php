@@ -6,6 +6,7 @@ namespace Pentacore\Typefinder\Resolvers;
 
 use Closure;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Http\Resources\Json\ResourceCollection;
 use Pentacore\Typefinder\Analysis\ReturnedArray;
 use Pentacore\Typefinder\Analysis\ReturnedArrayReader;
 use Pentacore\Typefinder\Analysis\ReturnedPart;
@@ -62,6 +63,8 @@ final class PhpDocShapeResolver
 
     private readonly ReturnedArrayReader $returnedArrayReader;
 
+    private readonly LiteralShapeResolver $literalShapeResolver;
+
     /**
      * Warnings held back while a composition may still fail (innermost
      * last): a failed composition falls through silently.
@@ -77,6 +80,7 @@ final class PhpDocShapeResolver
     {
         $this->onWarn = $onWarn === null ? null : $onWarn(...);
         $this->phpDocTypeMapper = new PhpDocTypeMapper($classes, $this->warn(...));
+        $this->literalShapeResolver = new LiteralShapeResolver($classes);
         $this->shapeComposer = new ShapeComposer;
         $this->returnedArrayReader = new ReturnedArrayReader;
         $this->docs = new PhpDocReader($this->warn(...));
@@ -100,6 +104,32 @@ final class PhpDocShapeResolver
         $type = $this->tierFour($resource, $resource->getName(), 0, [], $scopes, allowShapeUnion: true);
 
         return ($type['kind'] ?? null) === 'object' ? $this->settle($type, $resource->getName()) : $type;
+    }
+
+    /**
+     * The top-level keys `with()` adds to the response (#279): the
+     * `@return array{…}` shape documented on a `with()` the resource or a
+     * parent of it declares. Null when there is none: Laravel's own
+     * `with()` returns the runtime `additional()` data, which has no type.
+     *
+     * @param  ReflectionClass<object>  $resource
+     * @return ?array<string, mixed> an `object` node
+     */
+    public function resolveWith(ReflectionClass $resource): ?array
+    {
+        $located = $resource->isAbstract() ? null : $this->locateMethod($resource->getName(), 'with');
+
+        if ($located === null || in_array($located['context'], [JsonResource::class, ResourceCollection::class], true)) {
+            return null;
+        }
+
+        $scopes = [];
+        $type = $this->docs->returnType($this->docs->parseDoc($located['node']->getDocComment()?->getText()));
+        $scope = $type instanceof TypeNode ? $this->docs->scopeFor($located['owner'], $resource->getName(), $scopes) : null;
+        $shape = $type instanceof TypeNode && $scope instanceof PhpDocScope ? $this->docs->shapeOf($type, $scope) : null;
+        $mapped = $shape === null ? null : $this->phpDocTypeMapper->map($shape[0], $shape[1], '', 'with');
+
+        return ($mapped['kind'] ?? null) === 'object' ? $mapped : null;
     }
 
     /**
@@ -174,7 +204,58 @@ final class PhpDocShapeResolver
         $scope = $this->docs->scopeFor($declaring, $resource, $scopes);
         $shape = $scope instanceof PhpDocScope ? $this->docs->shapeOf($type, $scope, allowShapeUnion: $allowShapeUnion) : null;
 
-        return $shape === null ? null : $this->phpDocTypeMapper->map($shape[0], $shape[1], '');
+        return $shape === null ? null : $this->phpDocTypeMapper->map($shape[0], $shape[1], '', collectionElement: $this->collectedResources($declaring));
+    }
+
+    /**
+     * The element of each resource collection that `toArray()` builds with
+     * `X::collection(…)`, by field path (#276): what a key documented as a
+     * bare `AnonymousResourceCollection` holds.
+     *
+     * @param  class-string  $declaring  the class or trait whose `toArray()` is documented
+     * @return callable(string): ?array<string, mixed>
+     */
+    private function collectedResources(string $declaring): callable
+    {
+        $elements = null;
+
+        return function (string $fieldPath) use ($declaring, &$elements): ?array {
+            if ($elements === null) {
+                $literal = class_exists($declaring) ? $this->literalShapeResolver->resolve(new ReflectionClass($declaring)) : null;
+                $elements = self::collectElements($literal, '');
+            }
+
+            return $elements[$fieldPath] ?? null;
+        };
+    }
+
+    /**
+     * The array-of-resource values in a literal shape, by field path.
+     *
+     * @param  ?array<string, mixed>  $type
+     * @return array<string, array<string, mixed>>
+     */
+    private static function collectElements(?array $type, string $path): array
+    {
+        if (($type['kind'] ?? null) !== 'object') {
+            return [];
+        }
+
+        $elements = [];
+
+        foreach ($type['fields'] as $field) {
+            $fieldPath = $path === '' ? (string) $field['name'] : $path.'.'.$field['name'];
+            $value = $field['type'];
+            $of = $value['of'] ?? null;
+
+            if (($value['kind'] ?? null) === 'array' && is_array($of) && ($of['kind'] ?? null) === 'resource') {
+                $elements[$fieldPath] = $of;
+            }
+
+            $elements += self::collectElements($value, $fieldPath);
+        }
+
+        return $elements;
     }
 
     /**
