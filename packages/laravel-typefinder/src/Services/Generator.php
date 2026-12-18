@@ -274,7 +274,7 @@ final class Generator
                 }
 
                 foreach (new PivotResolver()->resolve($models) as $pivot) {
-                    $files[$pivot['name']] = $this->typeScriptRenderer->renderPivot($pivot);
+                    $files[$pivot['name']] = $this->typeScriptRenderer->renderPivot($pivot, $enums);
                 }
 
                 return [$files, count($files)];

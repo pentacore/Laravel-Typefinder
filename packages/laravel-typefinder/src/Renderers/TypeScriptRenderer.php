@@ -39,6 +39,9 @@ class TypeScriptRenderer
     /** @var array<string, true> warnings already given since the handler was set */
     private array $warned = [];
 
+    /** The request renderRequest() is rendering, named in its warnings. */
+    private ?string $requestFqcn = null;
+
     /**
      * Where warnings about the output go (a reference to a model, resource or
      * enum that gets no generated type is emitted as `unknown`). Setting it
@@ -478,6 +481,20 @@ class TypeScriptRenderer
      */
     public function renderRequest(array $request, array $allEnums, bool $extractNested = false): string
     {
+        $this->requestFqcn = $request['fqcn'] ?? null;
+
+        try {
+            return $this->renderRequestType($request, $allEnums, $extractNested);
+        } finally {
+            $this->requestFqcn = null;
+        }
+    }
+
+    /**
+     * @param  list<array>  $allEnums
+     */
+    private function renderRequestType(array $request, array $allEnums, bool $extractNested): string
+    {
         $name = $request['name'];
         $queryFields = $request['query'] ?? [];
         $queryName = $name.'Query';
@@ -533,8 +550,10 @@ class TypeScriptRenderer
 
     /**
      * Render a pivot type to a .d.ts file content string.
+     *
+     * @param  ?list<array>  $allEnums  null when not known: an enum cast is then imported unchecked
      */
-    public function renderPivot(array $pivot): string
+    public function renderPivot(array $pivot, ?array $allEnums = null): string
     {
         $lines = [];
         $seen = [];
@@ -548,7 +567,7 @@ class TypeScriptRenderer
             $seen[$column['name']] = true;
             $nullable = (bool) ($column['nullable'] ?? false);
             // A `using` pivot class's cast may name an enum.
-            $type = $this->resolveTypeString($column['type'], $nullable, [], $imports, 'models');
+            $type = $this->resolveTypeString($column['type'], $nullable, $allEnums, $imports, 'models');
             $lines[] = '  '.self::member(
                 (string) $column['name'],
                 self::appendNullable($type, $nullable),
@@ -751,13 +770,13 @@ TS;
     /**
      * Resolve a type value to a TypeScript type string.
      *
-     * @param  list<array>  $allEnums
+     * @param  ?list<array>  $allEnums  null when the caller does not know them
      * @param  list<string>  $imports  (passed by reference)
      */
     protected function resolveTypeString(
         mixed $type,
         bool $nullable,
-        array $allEnums,
+        ?array $allEnums,
         array &$imports,
         string $fromDir,
         ?string $selfFqcn = null,
@@ -771,10 +790,10 @@ TS;
 
         if (is_array($type)) {
             if (isset($type['enum'])) {
-                $enumName = $this->resolveEnumName($type['enum'], $allEnums);
-                $imports[] = sprintf("import type { %s } from '../enums';", $enumName);
+                // An enum outside the configured paths has no file to import: unknown, with a warning (#275).
+                $enumName = $this->resolveClassReference(ltrim((string) $type['enum'], '\\'), $fromDir, null, $allEnums, null, $imports, $selfFqcn) ?? 'unknown';
 
-                return $this->narrowEnum($enumName, $type);
+                return $enumName === 'unknown' ? $enumName : $this->narrowEnum($enumName, $type);
             }
 
             if (isset($type['phpdoc'])) {
@@ -782,8 +801,7 @@ TS;
             }
 
             if (isset($type['enumCollection'])) {
-                $enumName = $this->resolveEnumName($type['enumCollection'], $allEnums);
-                $imports[] = sprintf("import type { %s } from '../enums';", $enumName);
+                $enumName = $this->resolveClassReference(ltrim((string) $type['enumCollection'], '\\'), $fromDir, null, $allEnums, null, $imports, $selfFqcn) ?? 'unknown';
 
                 return $enumName.'[]';
             }
@@ -1011,7 +1029,7 @@ TS;
         $isObjectArray = $field['type'] === 'object-array';
 
         if ($field['type'] !== 'object' && ! $isObjectArray || ! isset($field['children'])) {
-            $typeStr = $this->resolveTypeString($field['type'], $nullable, $allEnums, $imports, 'requests');
+            $typeStr = $this->resolveTypeString($field['type'], $nullable, $allEnums, $imports, 'requests', $this->requestFqcn);
             $lines[] = sprintf('%s%s%s: %s;', $prefix, $key, $optional, self::appendNullable($typeStr, $nullable));
 
             return;

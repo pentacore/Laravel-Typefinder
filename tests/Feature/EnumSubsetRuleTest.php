@@ -34,7 +34,7 @@ final class EnumSubsetRuleTest extends TestCase
     public function test_request_type_narrows_the_enum(): void
     {
         $expected = <<<'TS'
-            import type { Issue117Priority, Issue117Suit, PostStatus } from '../enums';
+            import type { Issue117Priority, PostStatus } from '../enums';
 
             export type Issue117EnumSubsetRequest = {
               only: Extract<PostStatus, 'draft' | 'published'>;
@@ -45,12 +45,31 @@ final class EnumSubsetRuleTest extends TestCase
               collected: Extract<PostStatus, 'archived'>;
               list: (Extract<PostStatus, 'draft' | 'published'>)[] | Record<string, Extract<PostStatus, 'draft' | 'published'>>;
               priority: Extract<Issue117Priority, 1 | 3>;
-              pure: Issue117Suit;
+              pure: unknown;
             };
 
             TS;
 
         $this->assertSame($expected, $this->render());
+    }
+
+    public function test_an_enum_with_no_generated_type_is_unknown_with_a_warning(): void
+    {
+        $warnings = [];
+        $renderer = new TypeScriptRenderer;
+        $renderer->onWarn(function (string $warning) use (&$warnings): void {
+            $warnings[] = $warning;
+        });
+
+        // A pure enum gets no type, and neither does an enum outside enums.paths (#275).
+        $output = $renderer->renderRequest(new RequestExtractor()->extract(Issue117EnumSubsetRequest::class), [['name' => 'PostStatus', 'fqcn' => PostStatus::class]]);
+
+        $this->assertStringContainsString("import type { PostStatus } from '../enums';", $output);
+        $this->assertStringContainsString('priority: unknown;', $output);
+        $this->assertSame([
+            Issue117EnumSubsetRequest::class.' references '.Issue117Priority::class.', which gets no generated type (ignored, outside the configured paths, or skipped): emitted as unknown',
+            Issue117EnumSubsetRequest::class.' references '.Issue117Suit::class.', which gets no generated type (ignored, outside the configured paths, or skipped): emitted as unknown',
+        ], $warnings);
     }
 
     public function test_a_value_with_a_quote_is_escaped(): void

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\PostStatus;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\AnyOf;
 use Pentacore\Typefinder\Extractors\RequestExtractor;
 use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
+use Tests\Fixtures\Enums\Issue117Priority;
 use Tests\Fixtures\RuleTypeRequests\InjectedRulesRequest;
 use Tests\Fixtures\RuleTypeRequests\NoRulesRequest;
 use Tests\Fixtures\RuleTypeRequests\RecentRuleObjectsRequest;
@@ -25,6 +27,12 @@ use Tests\TestCase;
  */
 final class RequestRuleTypesTest extends TestCase
 {
+    /** The enums a rule may name: they get a generated type. */
+    private const array ENUMS = [
+        ['name' => 'PostStatus', 'fqcn' => PostStatus::class],
+        ['name' => 'Issue117Priority', 'fqcn' => Issue117Priority::class],
+    ];
+
     public function test_rule_objects_and_file_rules_are_typed(): void
     {
         if (! method_exists(Rule::class, 'date') || ! method_exists(Rule::class, 'numeric') || ! method_exists(Rule::class, 'email')) {
@@ -155,7 +163,7 @@ final class RequestRuleTypesTest extends TestCase
      */
     private function assertRendered(string $request, string $expected): void
     {
-        $output = new TypeScriptRenderer()->renderRequest(new RequestExtractor()->extract($request), []);
+        $output = new TypeScriptRenderer()->renderRequest(new RequestExtractor()->extract($request), self::ENUMS);
 
         $this->assertSame($expected, ltrim(str_replace(TypeScriptRenderer::FILE_HEADER, '', $output)));
     }
