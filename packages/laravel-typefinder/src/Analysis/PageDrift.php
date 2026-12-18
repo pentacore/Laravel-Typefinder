@@ -11,12 +11,14 @@ use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\BinaryOp\Coalesce;
 use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\Closure as ClosureExpr;
 use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\Match_;
 use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\Variable;
@@ -125,6 +127,87 @@ final readonly class PageDrift
             'notAlways' => static fn (string $key): string => sprintf('%s::%s(): #[TypefinderPage] declares prop "%s" for "%s" as required but it is not always passed (add it to optional?)', $class, $method, $key, $component),
             'conditional' => static fn (string $key): string => sprintf('%s::%s(): prop "%s" of "%s" is optional or deferred in code but required in #[TypefinderPage] (add it to optional?)', $class, $method, $key, $component),
         ], $this->sharedPageProps));
+    }
+
+    /**
+     * The props of $component that the action passes as a resource's
+     * `->resolve()` array in every render that passes them (#287): the page
+     * gets the resource's own array, with no `data` wrapper. A value counts
+     * when it is the `->resolve()` call, `null`, a ternary / `??` / `match`
+     * whose arms are, or a closure (bare, or in an `Inertia::` wrapper such
+     * as `optional()` / `defer()`) that returns one; at least one arm must be
+     * a `->resolve()` call.
+     *
+     * @return list<string>
+     */
+    public function resolvedProps(string $source, string $component): array
+    {
+        [$class, $method] = explode('::', $source, 2) + [1 => ''];
+        $node = DriftComparer::methodNode(ltrim($class, '\\'), $method);
+
+        if (! $node instanceof ClassMethod) {
+            return [];
+        }
+
+        $resolved = [];
+
+        foreach ($this->renders($node, $component) as $props) {
+            foreach ($props->parts as $part) {
+                if ($part->kind !== ReturnedPart::ITEM || $part->key === null || ! $part->value instanceof Expr) {
+                    continue;
+                }
+
+                $resolved[$part->key] = ($resolved[$part->key] ?? true) && self::resolvedValue($part->value) === true;
+            }
+        }
+
+        return array_map(strval(...), array_keys(array_filter($resolved)));
+    }
+
+    /**
+     * True when $expr is a `->resolve()` array, null when it is `null`
+     * (neither), false otherwise ({@see self::resolvedProps()}).
+     */
+    private static function resolvedValue(Expr $expr): ?bool
+    {
+        if (($expr instanceof MethodCall || $expr instanceof NullsafeMethodCall) && $expr->name instanceof Identifier) {
+            return $expr->name->toLowerString() === 'resolve' && ! $expr->isFirstClassCallable();
+        }
+
+        if ($expr instanceof ConstFetch) {
+            return $expr->name->toLowerString() === 'null' ? null : false;
+        }
+
+        $arms = match (true) {
+            $expr instanceof Ternary => [$expr->if ?? $expr->cond, $expr->else],
+            $expr instanceof Coalesce => [$expr->left, $expr->right],
+            $expr instanceof Match_ => array_map(static fn (Node\MatchArm $arm): Expr => $arm->body, $expr->arms),
+            $expr instanceof ArrowFunction => [$expr->expr],
+            $expr instanceof ClosureExpr => count($expr->stmts) === 1 && $expr->stmts[0] instanceof Return_ && $expr->stmts[0]->expr instanceof Expr
+                ? [$expr->stmts[0]->expr]
+                : [],
+            $expr instanceof StaticCall => $expr->class instanceof Name
+                && ReturnedArrayReader::refersTo($expr->class, self::INERTIA)
+                && ! $expr->isFirstClassCallable()
+                && ($expr->args[0] ?? null) instanceof Arg
+                    ? [$expr->args[0]->value]
+                    : [],
+            default => [],
+        };
+
+        $result = $arms === [] ? false : null;
+
+        foreach ($arms as $arm) {
+            $value = self::resolvedValue($arm);
+
+            if ($value === false) {
+                return false;
+            }
+
+            $result = $result === true || $value === true ? true : null;
+        }
+
+        return $result;
     }
 
     /**
