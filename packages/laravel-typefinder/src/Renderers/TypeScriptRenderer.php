@@ -290,7 +290,7 @@ class TypeScriptRenderer
      * Render the consolidated pages.d.ts content: `SharedPageProps` (the
      * props every page gets), `PageProps` and `PageName`.
      *
-     * @param  list<array{component: string, props: array<string, string>, optional: list<string>}>  $pages
+     * @param  list<array{component: string, props: array<string, string>, optional: list<string>, resolved?: list<string>}>  $pages
      * @param  list<array>  $allModels
      * @param  list<array>  $allEnums
      * @param  ?array<string, mixed>  $sharedProps  an `object` type node; null reads it from the
@@ -317,7 +317,8 @@ class TypeScriptRenderer
         foreach ($pages as $page) {
             $propLines = [];
             foreach ($page['props'] as $name => $type) {
-                $resolved = $this->resolvePagePropType((string) $type, $allModels, $allEnums, $allResources, $imports);
+                $unwrapped = in_array((string) $name, $page['resolved'] ?? [], true);
+                $resolved = $this->resolvePagePropType((string) $type, $allModels, $allEnums, $allResources, $imports, $unwrapped);
                 $optional = in_array($name, $page['optional'], true) ? '?' : '';
                 $propLines[] = self::propertyKey((string) $name).$optional.': '.$resolved;
             }
@@ -356,14 +357,16 @@ class TypeScriptRenderer
      * for another key, none when {@see ResourceWrapper::key()} finds no wrapper.
      * A resource in a list or generic argument is left as written: what the
      * page gets then depends on what the action passes (a collection is
-     * wrapped as a whole, a paginated one gets `links` / `meta` too).
+     * wrapped as a whole, a paginated one gets `links` / `meta` too). With
+     * $unwrapped (the action passes the prop as `->resolve()`, #287) no
+     * resource is wrapped: the page gets the resource's own array.
      *
      * @param  list<array>  $allModels
      * @param  list<array>  $allEnums
      * @param  list<array>  $allResources
      * @param  list<string>  $imports
      */
-    protected function resolvePagePropType(string $type, array $allModels, array $allEnums, array $allResources, array &$imports): string
+    protected function resolvePagePropType(string $type, array $allModels, array $allEnums, array $allResources, array &$imports, bool $unwrapped = false): string
     {
         // A helper written in the type (`WrappedResourceCollection<…>`) is imported too.
         preg_match_all('/(?<![\\\\\w.])('.implode('|', $this->helperNames()).')\b/', $type, $helpers);
@@ -378,7 +381,7 @@ class TypeScriptRenderer
         return (string) preg_replace_callback(
             self::CLASS_NAME_PATTERN,
             // A closure (not an arrow fn) so `$imports` is captured by reference.
-            function (array $match) use ($type, $allModels, $allEnums, $allResources, &$imports): string {
+            function (array $match) use ($type, $allModels, $allEnums, $allResources, $unwrapped, &$imports): string {
                 [$name, $offset] = $match[0];
                 $fqcn = ltrim($name, '\\');
                 $resolved = $this->resolveClassReference($fqcn, '', $allModels, $allEnums, $allResources, $imports);
@@ -387,7 +390,7 @@ class TypeScriptRenderer
                     return $resolved ?? $name;
                 }
 
-                $isUnionMember = preg_match('/(?:^|[|(])\s*$/', substr($type, 0, $offset)) === 1
+                $isUnionMember = ! $unwrapped && preg_match('/(?:^|[|(])\s*$/', substr($type, 0, $offset)) === 1
                     && preg_match('/^\s*(?:$|[|)])/', substr($type, $offset + strlen($name))) === 1;
                 $wrap = $isUnionMember
                     ? ResourceWrapper::key($fqcn, array_find($allResources, fn (array $resource): bool => ($resource['fqcn'] ?? null) === $fqcn), $allModels)

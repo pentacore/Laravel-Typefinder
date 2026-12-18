@@ -20,10 +20,11 @@ final class PageMerger
      * A prop is required only when every contributing action declares it and
      * none lists it as optional. Two actions giving one prop different types
      * fail the run: a silent union would hide mistakes, and an intended union
-     * can be declared as such in both actions.
+     * can be declared as such in both actions. A prop one action passes as a
+     * `->resolve()`d array and another as the resource is such a conflict too.
      *
-     * @param  list<array{component: string, props: array<string, string>, optional: list<string>, source: string}>  $pages
-     * @return list<array{component: string, props: array<string, string>, optional: list<string>, source: string}>
+     * @param  list<array{component: string, props: array<string, string>, optional: list<string>, resolved?: list<string>, source: string}>  $pages
+     * @return list<array{component: string, props: array<string, string>, optional: list<string>, resolved?: list<string>, source: string}>
      */
     public static function merge(array $pages): array
     {
@@ -46,13 +47,19 @@ final class PageMerger
             $declaredBy = [];
             $optional = [];
             $typesSeen = [];
+            $resolved = [];
 
             foreach ($entries as $entry) {
                 foreach ($entry['props'] as $key => $type) {
                     $normalised = ltrim(trim((string) $type), '\\');
+                    $isResolved = in_array((string) $key, $entry['resolved'] ?? [], true);
                     $props[$key] ??= $normalised;
                     $declaredBy[$key] = ($declaredBy[$key] ?? 0) + 1;
-                    $typesSeen[$key][$normalised][] = $entry['source'];
+                    $typesSeen[$key][$normalised.($isResolved ? ' (->resolve())' : '')][] = $entry['source'];
+
+                    if ($isResolved) {
+                        $resolved[$key] = true;
+                    }
 
                     if (in_array($key, $entry['optional'], true)) {
                         $optional[$key] = true;
@@ -85,6 +92,7 @@ final class PageMerger
                 'component' => $component,
                 'props' => $props,
                 'optional' => array_keys($optional),
+                'resolved' => array_map(strval(...), array_keys($resolved)),
                 'source' => implode(', ', array_unique(array_column($entries, 'source'))),
             ];
         }

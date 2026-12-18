@@ -495,6 +495,7 @@ Inertia sends a `JsonResource` prop the way the resource's response serialises i
 - `JsonResource::withoutWrapping()` in a service provider, or `public static $wrap = null` on the resource: `post: PostResource`.
 - Another key (`JsonResource::wrap('item')` or `public static $wrap = 'item'`): `post: { item: PostResource }`.
 - A resource whose shape always has the wrapper key itself is not wrapped again, as in Laravel (unless wrapping is forced).
+- A prop the action passes as the resource's array, `'post' => PostResource::make($post)->resolve()`, has no wrapper: `post: PostResource`. This is read from the action's own `Inertia::render()` / `inertia()` call, and the value may also be `null`, a ternary, `??` or `match` of such calls, or a closure returning one (in `Inertia::optional()`, `defer()` and so on). Every render of the page in that action must pass the prop this way; a prop resolved in a helper or a base controller is still typed wrapped.
 
 A resource in a list or generic (`PostResource::class.'[]'`) is left as written, as what the page gets depends on what the action passes: `PostResource::collection($posts)` is one wrapped list. Declare that prop with a helper, for example `'posts' => 'WrappedResourceCollection<'.PostResource::class.'>'` or `PaginatedResourceCollection<…>` for a paginator.
 
