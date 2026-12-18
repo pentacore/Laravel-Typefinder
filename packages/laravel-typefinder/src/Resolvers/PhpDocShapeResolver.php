@@ -62,6 +62,8 @@ final class PhpDocShapeResolver
 
     private readonly ReturnedArrayReader $returnedArrayReader;
 
+    private readonly LiteralShapeResolver $literalShapeResolver;
+
     /**
      * Warnings held back while a composition may still fail (innermost
      * last): a failed composition falls through silently.
@@ -77,6 +79,7 @@ final class PhpDocShapeResolver
     {
         $this->onWarn = $onWarn === null ? null : $onWarn(...);
         $this->phpDocTypeMapper = new PhpDocTypeMapper($classes, $this->warn(...));
+        $this->literalShapeResolver = new LiteralShapeResolver($classes);
         $this->shapeComposer = new ShapeComposer;
         $this->returnedArrayReader = new ReturnedArrayReader;
         $this->docs = new PhpDocReader($this->warn(...));
@@ -174,7 +177,52 @@ final class PhpDocShapeResolver
         $scope = $this->docs->scopeFor($declaring, $resource, $scopes);
         $shape = $scope instanceof PhpDocScope ? $this->docs->shapeOf($type, $scope, allowShapeUnion: $allowShapeUnion) : null;
 
-        return $shape === null ? null : $this->phpDocTypeMapper->map($shape[0], $shape[1], '');
+        return $shape === null ? null : $this->phpDocTypeMapper->map($shape[0], $shape[1], '', collectionElement: $this->collectedResources($declaring));
+    }
+
+    /**
+     * The element of each resource collection that `toArray()` builds with
+     * `X::collection(…)`, by field path (#276): what a key documented as a
+     * bare `AnonymousResourceCollection` holds.
+     *
+     * @param  class-string  $declaring  the class or trait whose `toArray()` is documented
+     * @return callable(string): ?array<string, mixed>
+     */
+    private function collectedResources(string $declaring): callable
+    {
+        $elements = null;
+
+        return function (string $fieldPath) use ($declaring, &$elements): ?array {
+            if ($elements === null) {
+                $elements = [];
+                $literal = class_exists($declaring) ? $this->literalShapeResolver->resolve(new ReflectionClass($declaring)) : null;
+                self::collectElements($literal, '', $elements);
+            }
+
+            return $elements[$fieldPath] ?? null;
+        };
+    }
+
+    /**
+     * @param  ?array<string, mixed>  $type
+     * @param  array<string, array<string, mixed>>  $elements
+     */
+    private static function collectElements(?array $type, string $path, array &$elements): void
+    {
+        if (($type['kind'] ?? null) !== 'object') {
+            return;
+        }
+
+        foreach ($type['fields'] as $field) {
+            $fieldPath = $path === '' ? (string) $field['name'] : $path.'.'.$field['name'];
+            $value = $field['type'];
+
+            if (($value['kind'] ?? null) === 'array' && ($value['of']['kind'] ?? null) === 'resource') {
+                $elements[$fieldPath] = $value['of'];
+            }
+
+            self::collectElements($value, $fieldPath, $elements);
+        }
     }
 
     /**
