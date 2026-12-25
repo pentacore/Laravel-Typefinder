@@ -16,6 +16,7 @@ use Pentacore\Typefinder\Resolvers\LiteralShapeResolver;
 use Pentacore\Typefinder\Resolvers\PhpDocShapeResolver;
 use Pentacore\Typefinder\Support\ClassDiscovery;
 use Pentacore\Typefinder\Support\GeneratedClasses;
+use Pentacore\Typefinder\Support\ResourceList;
 use ReflectionAttribute;
 use ReflectionClass;
 use RuntimeException;
@@ -145,7 +146,7 @@ class ResourceExtractor
             return [
                 'name' => $reflectionClass->getShortName(),
                 'fqcn' => $resourceClass,
-                'shape' => ['kind' => 'collection', 'type' => ['kind' => 'array', 'of' => ['kind' => 'resource', 'fqcn' => $collected]]],
+                'shape' => ['kind' => 'collection', 'type' => ResourceList::of($collected, $resourceClass)],
             ];
         }
 
