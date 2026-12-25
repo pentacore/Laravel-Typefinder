@@ -85,7 +85,7 @@ final class AddTypefinderPageRector extends AbstractRector
         $changed = false;
 
         foreach ($node->getMethods() as $method) {
-            if (! $method->isPublic() || $method->isStatic() || $method->isAbstract() || $method->isMagic()) {
+            if (! $method->isPublic() || $method->isStatic() || $method->isAbstract() || ($method->isMagic() && $method->name->toLowerString() !== '__invoke')) {
                 continue;
             }
 
