@@ -14,6 +14,7 @@ use PHPStan\PhpDocParser\Ast\ConstExpr\ConstExprStringNode;
 use PHPStan\PhpDocParser\Ast\Type\ArrayShapeItemNode;
 use PHPStan\PhpDocParser\Ast\Type\ArrayShapeNode;
 use PHPStan\PhpDocParser\Ast\Type\IdentifierTypeNode;
+use PHPStan\PhpDocParser\Lexer\Lexer;
 
 /**
  * Brings the `array{…}` a doc comment declares in line with the literal keys
@@ -58,8 +59,12 @@ final readonly class ShapeDocSync
             return null;
         }
 
-        $synced = $this->removeAndMarkOptional($doc, $findings);
-        $synced = $this->append($synced, $findings['undeclared'] ?? [], $returns);
+        $synced = $this->syncLines($shape['tokens'], $shape['type'], $findings, $returns);
+
+        if ($synced === null) {
+            $synced = $this->removeAndMarkOptional($doc, $findings);
+            $synced = $this->append($synced, $findings['undeclared'] ?? [], $returns);
+        }
 
         return $synced === $doc ? null : $synced;
     }
@@ -157,6 +162,96 @@ final readonly class ShapeDocSync
         return $findings;
     }
 
+    /**
+     * Sync a shape that has each item on lines of its own, whole lines at a
+     * time: a removed item takes the comments on its lines with it, the
+     * others keep theirs, and new items go on new lines after the last
+     * (#345). Null for a shape laid out otherwise.
+     *
+     * @param  array<string, list<string>>  $findings
+     * @param  list<ReturnedArray>  $returns
+     */
+    private function syncLines(DocTokens $tokens, ArrayShapeNode $type, array $findings, array $returns): ?string
+    {
+        $items = array_values($type->items);
+
+        if ($items === []) {
+            return null;
+        }
+
+        // Each item's lines, from the line break before them up to the next.
+        $end = DocTokens::endOf($type);
+        $breaks = [$tokens->first(Lexer::TOKEN_PHPDOC_EOL, DocTokens::startOf($type), DocTokens::startOf($items[0]))];
+
+        foreach ($items as $position => $item) {
+            $next = $items[$position + 1] ?? null;
+            $breaks[] = $tokens->first(Lexer::TOKEN_PHPDOC_EOL, DocTokens::endOf($item) + 1, ($next instanceof ArrayShapeItemNode ? DocTokens::startOf($next) : $end) - 1);
+        }
+
+        if (in_array(null, $breaks, true)) {
+            return null;
+        }
+
+        /** @var non-empty-list<int> $breaks */
+        $remove = $findings['never'] ?? [];
+        $edits = $this->optionalMarks($tokens, $items, $findings);
+        $lastKept = null;
+
+        foreach ($items as $position => $item) {
+            if (in_array((string) $this->keyOf($item), $remove, true)) {
+                $edits[] = ['start' => $breaks[$position], 'end' => $breaks[$position + 1] - 1, 'text' => ''];
+            } else {
+                $lastKept = $position;
+            }
+        }
+
+        $undeclared = array_intersect_key($this->codeKeys($returns), array_flip($findings['undeclared'] ?? []));
+        $added = $this->items($undeclared, $returns);
+        $last = count($items) - 1;
+        $trailingComma = $tokens->first(Lexer::TOKEN_COMMA, DocTokens::endOf($items[$last]) + 1, $end - 1) !== null;
+
+        if ($lastKept !== null) {
+            $itemEnd = DocTokens::endOf($items[$lastKept]);
+            $comma = $tokens->first(Lexer::TOKEN_COMMA, $itemEnd + 1, $breaks[$lastKept + 1]);
+
+            if ($added !== [] && $comma === null) {
+                $edits[] = ['start' => $itemEnd + 1, 'end' => $itemEnd, 'text' => ','];
+            } elseif ($added === [] && $comma !== null && ! $trailingComma) {
+                $edits[] = ['start' => $comma, 'end' => $comma, 'text' => ''];
+            }
+        }
+
+        if ($added !== []) {
+            $firstStart = DocTokens::startOf($items[0]);
+            $line = $tokens->between((int) $tokens->last(Lexer::TOKEN_PHPDOC_EOL, $breaks[0], $firstStart - 1), $firstStart - 1);
+            $edits[] = ['start' => $breaks[$last + 1], 'end' => $breaks[$last + 1] - 1, 'text' => $line.implode(','.$line, $added).($trailingComma ? ',' : '')];
+        }
+
+        return $tokens->apply($edits);
+    }
+
+    /**
+     * An edit that adds the `?` for each item that is to be optional.
+     *
+     * @param  list<ArrayShapeItemNode>  $items
+     * @param  array<string, list<string>>  $findings
+     * @return list<array{start: int, end: int, text: string}>
+     */
+    private function optionalMarks(DocTokens $tokens, array $items, array $findings): array
+    {
+        $optional = [...$findings['notAlways'] ?? [], ...$findings['conditional'] ?? []];
+        $edits = [];
+
+        foreach ($items as $item) {
+            if (in_array((string) $this->keyOf($item), $optional, true) && ! $item->optional && $item->keyName !== null) {
+                $end = DocTokens::endOf($item->keyName);
+                $edits[] = ['start' => $end, 'end' => $end, 'text' => $tokens->between($end, $end).'?'];
+            }
+        }
+
+        return $edits;
+    }
+
     /** @param  array<string, list<string>>  $findings */
     private function removeAndMarkOptional(string $doc, array $findings): string
     {
@@ -169,12 +264,10 @@ final readonly class ShapeDocSync
 
         ['tokens' => $tokens, 'type' => $type] = $this->reparse($doc);
         $items = array_values($type->items);
-        $edits = [];
+        $edits = $this->optionalMarks($tokens, $items, $findings);
 
         foreach ($items as $position => $item) {
-            $key = (string) $this->keyOf($item);
-
-            if (in_array($key, $remove, true)) {
+            if (in_array((string) $this->keyOf($item), $remove, true)) {
                 $next = $items[$position + 1] ?? null;
                 $previous = $this->keptBefore($items, $position, $remove);
 
@@ -183,15 +276,11 @@ final readonly class ShapeDocSync
                 } elseif ($previous instanceof ArrayShapeItemNode) {
                     $edits[] = ['start' => DocTokens::endOf($previous) + 1, 'end' => DocTokens::endOf($item), 'text' => ''];
                 } else {
-                    $edits[] = ['start' => DocTokens::startOf($item), 'end' => DocTokens::endOf($item), 'text' => ''];
+                    // The last of the items: its trailing comma goes too (#344).
+                    $end = DocTokens::endOf($item);
+                    $comma = $tokens->first(Lexer::TOKEN_COMMA, $end + 1, DocTokens::endOf($type) - 1);
+                    $edits[] = ['start' => DocTokens::startOf($item), 'end' => $comma ?? $end, 'text' => ''];
                 }
-
-                continue;
-            }
-
-            if (in_array($key, $optional, true) && ! $item->optional && $item->keyName !== null) {
-                $end = DocTokens::endOf($item->keyName);
-                $edits[] = ['start' => $end, 'end' => $end, 'text' => $tokens->between($end, $end).'?'];
             }
         }
 
@@ -297,10 +386,14 @@ final readonly class ShapeDocSync
         return $optional;
     }
 
-    /** The separator between two items: the comma and what follows it up to the next item. */
+    /** The separator between two items: a comma and the space up to the next item, without a comment between them. */
     private function separator(string $between): string
     {
-        return str_contains($between, ',') ? $between : ', ';
+        return match (true) {
+            str_contains($between, "\n") => $this->separatorBeforeItem($between),
+            str_contains($between, ',') => $between,
+            default => ', ',
+        };
     }
 
     /**

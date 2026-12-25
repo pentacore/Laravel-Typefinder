@@ -88,6 +88,30 @@ final class DocTokens
         return implode('', array_column($tokens, 0));
     }
 
+    /** The index of the first token of a type between two indexes, inclusive; null without one. */
+    public function first(int $type, int $start, int $end): ?int
+    {
+        for ($index = $start; $index <= $end; $index++) {
+            if ($this->tokens[$index][1] === $type) {
+                return $index;
+            }
+        }
+
+        return null;
+    }
+
+    /** As {@see self::first()}, the last one. */
+    public function last(int $type, int $start, int $end): ?int
+    {
+        for ($index = $end; $index >= $start; $index--) {
+            if ($this->tokens[$index][1] === $type) {
+                return $index;
+            }
+        }
+
+        return null;
+    }
+
     /** @return array{0: string, 1: int, 2: int} */
     public function token(int $index): array
     {
