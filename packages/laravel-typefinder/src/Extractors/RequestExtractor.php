@@ -216,30 +216,20 @@ class RequestExtractor
     {
         $this->warnings = [];
         $reflectionClass = new ReflectionClass($requestClass);
-        $formRequest = $this->createRequestInstance($requestClass);
 
         try {
-            $rules = $this->callRules($formRequest);
-        } catch (\Throwable) {
-            $this->applyNullSafeResolvers($formRequest);
-            try {
-                $rules = $this->callRules($formRequest);
-            } catch (\Throwable $e2) {
-                try {
-                    $rules = $this->callRulesWithNullContext($formRequest);
-                } catch (\Throwable) {
-                    $fallback = $this->synthesizeFieldsFromOverrides($reflectionClass);
-                    if ($fallback === null) {
-                        throw $e2;
-                    }
-
-                    return [
-                        'name' => $reflectionClass->getShortName(),
-                        'fqcn' => $requestClass,
-                        'fields' => $fallback,
-                    ];
-                }
+            $rules = $this->rulesOf($requestClass);
+        } catch (\Throwable $throwable) {
+            $fallback = $this->synthesizeFieldsFromOverrides($reflectionClass);
+            if ($fallback === null) {
+                throw $throwable;
             }
+
+            return [
+                'name' => $reflectionClass->getShortName(),
+                'fqcn' => $requestClass,
+                'fields' => $fallback,
+            ];
         }
 
         $overrides = $this->getTypeOverrides($reflectionClass);
@@ -278,6 +268,36 @@ class RequestExtractor
         }
 
         return $result;
+    }
+
+    /**
+     * What `rules()` returns with no route, user or input; when it cannot do
+     * without them, with stand-ins that read as null.
+     *
+     * @param  class-string<FormRequest>  $requestClass
+     * @return array<array-key, mixed>
+     *
+     * @throws \Throwable when the request cannot be built or `rules()` cannot be called
+     */
+    private function rulesOf(string $requestClass): array
+    {
+        $formRequest = $this->createRequestInstance($requestClass);
+
+        try {
+            return $this->callRules($formRequest);
+        } catch (\Throwable) {
+            $this->applyNullSafeResolvers($formRequest);
+        }
+
+        try {
+            return $this->callRules($formRequest);
+        } catch (\Throwable $throwable) {
+            try {
+                return $this->callRulesWithNullContext($formRequest);
+            } catch (\Throwable) {
+                throw $throwable;
+            }
+        }
     }
 
     /**
@@ -1577,14 +1597,17 @@ class RequestExtractor
     /**
      * Create a FormRequest instance for rule extraction.
      *
-     * We instantiate directly (bypassing the container's afterResolving hooks)
-     * to avoid triggering validation before we even call rules(). We then set
-     * the container manually so that rules() can use container->call() if needed.
+     * `build()` injects the constructor's dependencies (#329) without the
+     * container's afterResolving hooks, which would trigger validation before
+     * we even call rules(). We then set the container manually so that rules()
+     * can use container->call() if needed.
+     *
+     * @param  class-string<FormRequest>  $requestClass
      */
     protected function createRequestInstance(string $requestClass): FormRequest
     {
         /** @var FormRequest $instance */
-        $instance = new $requestClass;
+        $instance = app()->build($requestClass);
         $instance->setContainer(app());
 
         return $instance;
