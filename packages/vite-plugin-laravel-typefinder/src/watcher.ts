@@ -73,21 +73,37 @@ export class Watcher extends EventEmitter {
         });
 
         child.on('exit', (code, signal) => {
-            this._dead = true;
-            const reason = signal ? `signal ${signal}` : `exit code ${code ?? 'null'}`;
-            this.emit('died', reason);
-            if (this.inflight) {
-                clearTimeout(this.inflight.timer);
-                this.inflight.reject(new Error(`watcher died (${reason})`));
-                this.inflight = null;
-            }
-            for (const r of this.nextResolvers) {
-                r.reject(new Error(`watcher died (${reason})`));
-            }
-            this.nextResolvers = [];
-            this.nextBatch = null;
-            this.nextFull = false;
+            this.die(signal ? `signal ${signal}` : `exit code ${code ?? 'null'}`);
         });
+
+        // Without a listener either error is thrown and ends Vite (#364).
+        // A process that no longer reads requests is of no use: stop it.
+        const onError = (error: Error) => {
+            if (!this._dead) {
+                this.die(error.message);
+                child.kill('SIGTERM');
+            }
+        };
+        child.on('error', onError);
+        child.stdin?.on('error', onError);
+    }
+
+    /** Fail every pending regen; later ones are refused. */
+    private die(reason: string): void {
+        if (this._dead) return;
+        this._dead = true;
+        this.emit('died', reason);
+        if (this.inflight) {
+            clearTimeout(this.inflight.timer);
+            this.inflight.reject(new Error(`watcher died (${reason})`));
+            this.inflight = null;
+        }
+        for (const r of this.nextResolvers) {
+            r.reject(new Error(`watcher died (${reason})`));
+        }
+        this.nextResolvers = [];
+        this.nextBatch = null;
+        this.nextFull = false;
     }
 
     get dead(): boolean {
@@ -132,6 +148,7 @@ export class Watcher extends EventEmitter {
                 clearTimeout(timer);
                 child.stdout?.off('data', onData);
                 child.off('exit', onExit);
+                child.off('error', onError);
 
                 try {
                     if (parsed.type !== 'ready') {
@@ -171,6 +188,14 @@ export class Watcher extends EventEmitter {
                 child.once('close', report);
             };
 
+            // Left on after a failure: an error of a child that is given up on must not be thrown.
+            const onError = (error: Error) => {
+                clearTimeout(timer);
+                child.stdout?.off('data', onData);
+                child.off('exit', onExit);
+                fail(`could not start the watcher: ${error.message}`);
+            };
+
             const timer = setTimeout(() => {
                 child.stdout?.off('data', onData);
                 child.off('exit', onExit);
@@ -181,6 +206,7 @@ export class Watcher extends EventEmitter {
             child.stdout?.on('data', onData);
             child.stderr?.on('data', onStderr);
             child.on('exit', onExit);
+            child.on('error', onError);
         });
     }
 

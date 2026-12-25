@@ -106,6 +106,16 @@ describe('Watcher.spawn', () => {
         await expect(promise).rejects.toThrow(/exited before handshake \(code=255[^]*PHP Fatal error: no/);
     });
 
+    it('rejects when the process cannot be started (#364)', async () => {
+        const promise = Watcher.spawn({
+            command: 'php artisan typefinder:watch',
+            cwd: '/typefinder/no/such/directory',
+            startupTimeoutMs: 5_000,
+        });
+
+        await expect(promise).rejects.toThrow(/could not start the watcher: .*ENOENT/);
+    });
+
     it('rejects if child exits before handshake', async () => {
         const child = fakeChild();
         const promise = Watcher.spawn({
@@ -251,6 +261,35 @@ describe('Watcher.regen', () => {
         const [r2, r3] = await Promise.all([p2, p3]);
         expect(r2.changed).toEqual(['B', 'C']);
         expect(r3.changed).toEqual(['B', 'C']);
+    });
+
+    it('fails its regens when the process no longer reads stdin (#364)', async () => {
+        const child = fakeChild();
+        const watcher = await spawnAndHandshake(child);
+        const died = vi.fn();
+        watcher.on('died', died);
+
+        const inflight = watcher.regen(['/a.php']);
+        const queued = watcher.regen(['/b.php']);
+        child.stdin.emit('error', new Error('write EPIPE'));
+
+        await expect(inflight).rejects.toThrow('watcher died (write EPIPE)');
+        await expect(queued).rejects.toThrow('watcher died (write EPIPE)');
+        expect(watcher.dead).toBe(true);
+        expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+
+        // The exit that follows is not a second death.
+        child.emit('exit', null, 'SIGTERM');
+        expect(died).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails its regens when the process reports an error (#364)', async () => {
+        const child = fakeChild();
+        const watcher = await spawnAndHandshake(child);
+        const regen = watcher.regen(['/a.php']);
+        child.emit('error', new Error('kill EPERM'));
+
+        await expect(regen).rejects.toThrow('watcher died (kill EPERM)');
     });
 
     it('rejects after kill', async () => {
