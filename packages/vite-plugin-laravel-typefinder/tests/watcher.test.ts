@@ -294,6 +294,30 @@ describe('Watcher.regen', () => {
         await expect(regen).rejects.toThrow('watcher died (kill EPERM)');
     });
 
+    it('keeps a character intact that is split over two chunks (#365)', async () => {
+        const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+        const child = fakeChild();
+        const watcher = await spawnAndHandshake(child);
+        const regen = watcher.regen(['/Å.php']);
+
+        for (const [stream, text] of [
+            [child.stdout, JSON.stringify({ ...DONE, id: 'r1', warnings: ['Å'] }) + '\n'],
+            [child.stderr, 'Åsa\n'],
+        ] as const) {
+            const bytes = Buffer.from(text);
+            const middle = bytes.indexOf(Buffer.from('Å')) + 1;
+            stream.write(bytes.subarray(0, middle));
+            await new Promise((resolve) => setImmediate(resolve));
+            stream.write(bytes.subarray(middle));
+            await new Promise((resolve) => setImmediate(resolve));
+        }
+
+        const logged = stderr.mock.calls.map(([text]) => String(text)).join('');
+        stderr.mockRestore();
+        expect((await regen).warnings).toEqual(['Å']);
+        expect(logged).toContain('Åsa');
+    });
+
     it('rejects after kill', async () => {
         const child = fakeChild();
         const watcher = await spawnAndHandshake(child);

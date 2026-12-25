@@ -61,12 +61,10 @@ export class Watcher extends EventEmitter {
         this.killTimeoutMs = killTimeoutMs;
         this.regenTimeoutMs = regenTimeoutMs;
 
-        child.stdout?.on('data', (chunk: Buffer | string) => {
-            this.onStdout(typeof chunk === 'string' ? chunk : chunk.toString('utf8'));
-        });
+        child.stdout?.on('data', (chunk: string) => this.onStdout(chunk));
 
-        child.stderr?.on('data', (chunk: Buffer | string) => {
-            const text = (typeof chunk === 'string' ? chunk : chunk.toString('utf8')).trimEnd();
+        child.stderr?.on('data', (chunk: string) => {
+            const text = chunk.trimEnd();
             if (text !== '') {
                 process.stderr.write(`[typefinder] ${text}\n`);
             }
@@ -113,6 +111,9 @@ export class Watcher extends EventEmitter {
     static async spawn(opts: WatcherSpawnOptions): Promise<Watcher> {
         const spawnFn = opts.spawnFn ?? ((cmd, args, o) => nodeSpawn(cmd, args, o));
         const child = spawnFn(opts.command, [], { cwd: opts.cwd, shell: true });
+        // Decoded by the stream, which keeps a character split over two chunks (#365).
+        child.stdout?.setEncoding('utf8');
+        child.stderr?.setEncoding('utf8');
 
         return new Promise<Watcher>((resolve, reject) => {
             let buffer = '';
@@ -121,8 +122,8 @@ export class Watcher extends EventEmitter {
             // reported with what the process said about it (#362).
             let output = '';
 
-            const onStderr = (chunk: Buffer | string) => {
-                output += String(chunk);
+            const onStderr = (chunk: string) => {
+                output += chunk;
             };
 
             const fail = (message: string) => {
@@ -131,8 +132,8 @@ export class Watcher extends EventEmitter {
                 reject(new Error(said === '' ? message : `${message}:\n${said}`));
             };
 
-            const onData = (chunk: Buffer | string) => {
-                buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+            const onData = (chunk: string) => {
+                buffer += chunk;
                 let parsed: IncomingMessage | null = null;
                 // A PHP notice or an empty line can come before it (#363).
                 while (parsed === null) {
