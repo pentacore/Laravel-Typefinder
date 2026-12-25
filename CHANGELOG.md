@@ -1,3 +1,9 @@
+## [8.9.2](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.1...v8.9.2) (2026-12-25)
+
+### Bug Fixes
+
+* import bare model, enum and resource names in resource, override and broadcast types ([#297](https://github.com/pentacore/Laravel-Typefinder/issues/297), [#299](https://github.com/pentacore/Laravel-Typefinder/issues/299)) ([a105f64](https://github.com/pentacore/Laravel-Typefinder/commit/a105f64929c1925addefd6f58370f452571a40f6))
+
 ## [8.9.1](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.0...v8.9.1) (2026-12-25)
 
 ### Bug Fixes
