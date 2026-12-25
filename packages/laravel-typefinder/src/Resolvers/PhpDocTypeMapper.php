@@ -224,6 +224,11 @@ final class PhpDocTypeMapper
             return $this->ts('string');
         }
 
+        // Before the collections: a ResourceCollection class is both (#336).
+        if (is_a($fqcn, JsonResource::class, true) && ($fqcn === $scope->selfFqcn || $this->classes->isResource($fqcn))) {
+            return $this->leaf('resource', $fqcn);
+        }
+
         if ($this->isCollection($fqcn)) {
             $element = $this->collectionElement instanceof Closure ? ($this->collectionElement)($fieldPath) : null;
 
@@ -234,10 +239,6 @@ final class PhpDocTypeMapper
             $this->warn($type, $scope, $fieldPath, 'unknown[]');
 
             return ['kind' => 'array', 'of' => $this->ts('unknown')];
-        }
-
-        if (is_a($fqcn, JsonResource::class, true) && ($fqcn === $scope->selfFqcn || $this->classes->isResource($fqcn))) {
-            return $this->leaf('resource', $fqcn);
         }
 
         if (is_a($fqcn, Model::class, true) && $this->classes->isModel($fqcn)) {
