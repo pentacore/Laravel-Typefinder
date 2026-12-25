@@ -104,23 +104,82 @@ class TypeScriptRenderer
     {
         $output = $render();
 
-        preg_match_all("/^import type \\{ (.+) \\} from '[^']+';$/m", $output, $imports);
-        preg_match_all('/^export type ([A-Za-z_$][\w$]*)/m', $output, $declared);
-        $names = array_merge($declared[1], ...array_map(static fn (string $list): array => explode(', ', $list), $imports[1]));
-
+        $names = $this->fileNames($output);
         $this->clashingNames = array_keys(array_filter(array_count_values($names), static fn (int $count): bool => $count > 1));
         if ($this->clashingNames === []) {
-            return $output;
+            return $this->withoutGlobalRecord($output);
         }
 
         $this->takenNames = $names;
 
         try {
-            return $render();
+            return $this->withoutGlobalRecord($render());
         } finally {
             $this->clashingNames = [];
             $this->takenNames = [];
         }
+    }
+
+    /**
+     * The names a file declares and imports, an alias as `Name as Alias`.
+     *
+     * @return list<string>
+     */
+    private function fileNames(string $output): array
+    {
+        preg_match_all("/^import type \\{ (.+) \\} from '[^']+';$/m", $output, $imports);
+        preg_match_all('/^export type ([A-Za-z_$][\w$]*)/m', $output, $declared);
+
+        return array_merge($declared[1], ...array_map(static fn (string $list): array => explode(', ', $list), $imports[1]));
+    }
+
+    /**
+     * Each `Record<K, V>` as the mapped type it stands for, `{ [P in K]: V }`,
+     * for a file in which `Record` is a generated type (#315).
+     */
+    private function withoutGlobalRecord(string $output): string
+    {
+        if (! in_array('Record', $this->fileNames($output), true)) {
+            return $output;
+        }
+
+        $offset = 0;
+        while (preg_match('/\bRecord</', $output, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
+            $start = $match[0][1];
+            $offset = $start + strlen('Record<');
+            $depth = 0;
+            $comma = null;
+
+            for ($end = $offset, $length = strlen($output); $end < $length; $end++) {
+                $character = $output[$end];
+
+                if ($character === "'" || $character === '"') {
+                    // Past a string literal, which may hold any of the others.
+                    preg_match('/'.$character.'(?:\\\\.|[^\\\\'.$character.'])*'.$character.'?/A', $output, $string, 0, $end);
+                    $end += strlen($string[0] ?? $character) - 1;
+                } elseif ($character === '>' && $output[$end - 1] === '=') {
+                    continue;
+                } elseif (str_contains('<{[(', $character)) {
+                    $depth++;
+                } elseif ($depth > 0 && str_contains('>}])', $character)) {
+                    $depth--;
+                } elseif ($depth === 0 && $character === ',') {
+                    $comma ??= $end;
+                } elseif ($character === '>') {
+                    break;
+                }
+            }
+
+            // One type argument: the generated type itself, a model with a morphTo.
+            if ($comma !== null && $end < $length) {
+                $key = trim(substr($output, $offset, $comma - $offset));
+                $value = trim(substr($output, $comma + 1, $end - $comma - 1));
+                $output = substr($output, 0, $start).sprintf('{ [K in %s]: %s }', $key, $value).substr($output, $end + 1);
+                $offset = $start;
+            }
+        }
+
+        return $output;
     }
 
     /**
