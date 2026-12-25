@@ -1,3 +1,10 @@
+## [8.9.8](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.7...v8.9.8) (2026-12-25)
+
+### Bug Fixes
+
+* document all shared props with SyncSharedPropsShapeRector ([#413](https://github.com/pentacore/Laravel-Typefinder/issues/413)) ([5ac629f](https://github.com/pentacore/Laravel-Typefinder/commit/5ac629fdc8789dcc7645b24a7cac6627579bd65e))
+* type a documented collection as the call that builds it ([#412](https://github.com/pentacore/Laravel-Typefinder/issues/412)) ([b110f22](https://github.com/pentacore/Laravel-Typefinder/commit/b110f22ae3bd119123c34ce9e6038931bc54c1c7))
+
 ## [8.9.7](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.6...v8.9.7) (2026-12-25)
 
 ### Bug Fixes
