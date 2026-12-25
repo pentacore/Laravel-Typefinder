@@ -409,7 +409,9 @@ class ModelExtractor
             $attributes[] = [
                 'type' => $type,
                 'name' => $name,
-                'nullable' => false,
+                // Without a column only the `@property` tag says so (#305); an
+                // override states its whole type.
+                'nullable' => ! isset($overrides[$name]) && $this->documentsNull($propertyDocs[$name] ?? []),
                 'is_primary' => false,
                 'is_server_filled' => false,
                 'has_default' => false,
@@ -417,6 +419,17 @@ class ModelExtractor
         }
 
         return $attributes;
+    }
+
+    /**
+     * Whether a `@property` type is a union with `null`.
+     *
+     * @param  array<string, mixed>  $type  a type tree of {@see ModelPropertyDocReader}
+     */
+    private function documentsNull(array $type): bool
+    {
+        return ($type['kind'] ?? null) === 'union'
+            && array_any((array) $type['of'], static fn (array $member): bool => ($member['ts'] ?? null) === 'null');
     }
 
     /**
