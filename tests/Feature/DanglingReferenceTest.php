@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Http\Requests\StorePostRequest;
 use App\Http\Resources\LegacyResource;
 use App\Http\Resources\OrphanResource;
 use App\Http\Resources\PostResource;
@@ -187,5 +188,45 @@ final class DanglingReferenceTest extends TestCase
         });
         $this->typeScriptRenderer->renderPages($pages, self::MODELS, [], self::RESOURCES);
         $this->assertCount(2, $this->warnings);
+    }
+
+    public function test_request_override_of_a_class_with_no_type_is_unknown(): void
+    {
+        $output = $this->typeScriptRenderer->renderRequest([
+            'name' => 'StorePostRequest',
+            'fqcn' => StorePostRequest::class,
+            'fields' => [
+                ['name' => 'author', 'type' => User::class, 'required' => true, 'nullable' => false],
+                ['name' => 'legacy', 'type' => LegacyModel::class.' | null', 'required' => true, 'nullable' => false],
+                ['name' => 'orphans', 'type' => ['arrayOf' => OrphanResource::class], 'required' => true, 'nullable' => false],
+            ],
+        ], [], false, self::MODELS, self::RESOURCES);
+
+        $this->assertStringContainsString("import type { User } from '../models';", $output);
+        $this->assertStringContainsString('  legacy: unknown | null;', $output);
+        $this->assertStringContainsString('  orphans: unknown[];', $output);
+        $this->assertStringNotContainsString('LegacyModel', $output);
+        $this->assertStringNotContainsString('OrphanResource', $output);
+        $this->assertCount(2, $this->warnings);
+        $this->assertStringContainsString('StorePostRequest references '.LegacyModel::class, $this->warnings[0]);
+    }
+
+    public function test_model_override_of_a_resource_with_no_type_is_unknown(): void
+    {
+        $column = static fn (string $name, string $type): array => ['name' => $name, 'type' => $type, 'nullable' => false];
+        $columns = [$column('author', UserResource::class), $column('orphan', OrphanResource::class)];
+
+        $output = $this->typeScriptRenderer->renderModelFile([
+            'name' => 'Post',
+            'fqcn' => Post::class,
+            'columns' => $columns,
+            'relationships' => [],
+            'assignable_columns' => $columns,
+        ], [], self::MODELS, true, [], self::RESOURCES);
+
+        $this->assertStringContainsString("import type { UserResource } from '../resources';", $output);
+        $this->assertStringNotContainsString('OrphanResource', $output);
+        $this->assertSame(3, preg_match_all('/  orphan\??: unknown;/', $output));
+        $this->assertCount(1, $this->warnings);
     }
 }

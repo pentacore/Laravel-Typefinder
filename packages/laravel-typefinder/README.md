@@ -172,6 +172,8 @@ Any other model with no generated type, such as a vendor model (`Laravel\Passkey
 
 Each model file also contains `{Model}Create` and `{Model}Update` companion types derived from the same metadata (unless you disable `emit_write_shapes` in config). Create shapes omit server-filled fields (primary key, timestamps) and make a column optional when it is nullable or has a default (a database default, or a non-null entry in the model's `$attributes`); Update shapes make every field optional and drop immutable columns.
 
+A fillable attribute that is no column is in both shapes when a class cast (a value object stored in several columns) or a mutator writes it, or a `#[TypefinderOverrides]` entry declares it. Its type is the override, else what the cast maps to or, for a mutator, the class-level `@property` tag, else `unknown` with a warning. It is required in the Create shape; list it in `#[TypefinderWriteShape(serverFilled: [...])]` to leave it out. Any other fillable name that is no column is left out with a warning.
+
 ```typescript
 import type { PostStatus } from '../enums';
 import type { User } from './User';
@@ -431,7 +433,7 @@ Only an `array{…}` (or `object{…}`) shape counts. The `make:resource` stub's
 
 Only types typefinder generates resolve: models it generates, backed enums under `enums.paths`, and resources under `resources.paths`. Any other class (a vendor model, a plain value object), and types with no JSON equivalent (`callable`, `Closure`, …), become `unknown` with a warning naming the resource and field.
 
-The same holds outside PHPDoc: a class-string in a `#[TypefinderResource]` `shape` / `extend` / `model`, a `#[TypefinderPage]` or `#[TypefinderBroadcast]` prop, or a model relation that names a model, resource or enum with no generated type (`#[TypefinderIgnore]`d, outside the configured paths, or skipped) becomes `unknown` with a warning, never an import of a file that does not exist.
+The same holds outside PHPDoc: a class-string in a `#[TypefinderResource]` `shape` / `extend` / `model`, a `#[TypefinderPage]` or `#[TypefinderBroadcast]` prop, a `#[TypefinderOverrides]` entry, or a model relation that names a model, resource or enum with no generated type (`#[TypefinderIgnore]`d, outside the configured paths, or skipped) becomes `unknown` with a warning, never an import of a file that does not exist.
 
 The name convention assumes the resource returns the model's attributes. If your resources rename fields, flatten relations or add computed keys, the inferred type is wrong and nothing flags it. Set `'resources.infer_from_model_name' => false` to turn the convention off; every resource then needs an attribute, a PHPDoc shape or a literal-key `toArray()` (or `#[TypefinderIgnore]`), and the others are reported as warnings.
 
