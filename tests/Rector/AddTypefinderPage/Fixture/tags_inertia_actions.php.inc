@@ -56,7 +56,7 @@ final class PostController
         'title' => 'string',
         'views' => 'number',
         'status' => PostStatus::class,
-        'category' => 'unknown',
+        'category' => CategoryResource::class,
         'comments' => 'string',
     ], optional: ['comments'])]
     public function show(Post $post, ?User $editor): mixed
