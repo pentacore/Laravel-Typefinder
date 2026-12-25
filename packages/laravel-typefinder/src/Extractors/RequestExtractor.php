@@ -859,6 +859,8 @@ class RequestExtractor
         }
 
         return array_any($node['children'], fn (array $child): bool => match (true) {
+            // `'key?' => 'type'` in #[TypefinderOverrides] (#330).
+            isset($child['optionalOverride']) => false,
             $child['rules'] !== null => $this->isRequired($child['rules']),
             $child['children'] === [] => true,
             default => $this->anyKeyRequired($child),
