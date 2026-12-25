@@ -87,6 +87,15 @@ trait RendersResources
         )));
         $extend = $shape['extend'];
 
+        // An extended key takes the place of the model's: `Post & { id: string }`
+        // would make a numeric `id` never (#335).
+        $modelKeys = array_map(strval(...), [
+            ...array_column($modelExtraction['columns'] ?? [], 'name'),
+            ...array_column($modelExtraction['relationships'] ?? [], 'name'),
+        ]);
+        $extended = array_map(static fn (int|string $key): string => (string) preg_replace('/\?$/', '', (string) $key), array_keys($extend));
+        $omit = array_values(array_unique([...$omit, ...array_intersect($extended, $modelKeys)]));
+
         if ($modelShort === 'unknown') {
             $body .= $extend === [] ? 'unknown' : 'Record<string, unknown>';
         } elseif ($omit !== []) {
