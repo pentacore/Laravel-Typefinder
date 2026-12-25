@@ -1304,14 +1304,6 @@ TS;
         return end($parts);
     }
 
-    /**
-     * @return list<string>
-     */
-    protected function resolveModelNames(array $fqcns, array $allModels): array
-    {
-        return array_map(fn (string $fqcn): string => $this->resolveModelName($fqcn, $allModels), $fqcns);
-    }
-
     protected function generatePivotName(string $tableName): string
     {
         return PivotResolver::typeName($tableName);

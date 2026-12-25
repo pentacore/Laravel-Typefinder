@@ -295,8 +295,9 @@ class ModelExtractor
         try {
             return $model->hasGetMutator($name) || $model->hasAttributeGetMutator($name);
         } catch (Throwable) {
-            // The Attribute method cannot run on a blank model.
-            return false;
+            // The Attribute method cannot run on a blank model; its PHPDoc
+            // may still say the type, and without one it is reported.
+            return true;
         }
     }
 
