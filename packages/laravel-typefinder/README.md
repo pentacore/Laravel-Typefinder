@@ -274,6 +274,7 @@ export type StoreWebhookRequest = {
 ```
 
 - An `array` rule (without `list`) accepts a list or an object with string keys, so a key with `array` and `.*` rules is either: `number[] | Record<string, number>`. A `@var` PHPDoc on the key picks one: `array<string, V>` is a map (`Record<string, …>`), `list<V>` or `array<int, V>` a list. The `.*` rules still type the items; the `@var` only picks the container. `list`, or no rule of its own (`tags.*` without `tags`), is a list.
+- An `array` or `list` rule with no rules for its items or keys takes its type from the key's `@var` PHPDoc, when that is an array type: `/** @var array<string, array<string, string>> */ 'values' => ['array']` gives `values: Record<string, Record<string, string>>`, and `array{…}` shapes work too. Class names and `@phpstan-type` aliases are read in the file the rule is written in. `array<V>` and `V[]` are a list or a map (a list with the `list` rule), and `null` in the type is ignored: `nullable` decides. Without a `@var` it is `unknown[] | Record<string, unknown>` (`unknown[]` for `list`).
 
 - A parent with no rule of its own (`address.city` without `address`) is still emitted. It is required when one of its keys is.
 - `nullable` on a `.*` item makes the items nullable: `(string | null)[]`, `({ a: string } | null)[]`.
