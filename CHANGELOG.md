@@ -1,3 +1,10 @@
+## [8.9.6](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.5...v8.9.6) (2026-12-25)
+
+### Bug Fixes
+
+* report an accessor that throws, and test the uncovered lines of the last release ([ddd6c87](https://github.com/pentacore/Laravel-Typefinder/commit/ddd6c8706ffaa38a66d4f400ea2494954b867903))
+* skip output before the watcher handshake instead of failing the start ([#363](https://github.com/pentacore/Laravel-Typefinder/issues/363)) ([3e5777d](https://github.com/pentacore/Laravel-Typefinder/commit/3e5777d8441de2fe84a194c483ca30ef0bf27e0f))
+
 ## [8.9.5](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.4...v8.9.5) (2026-12-25)
 
 ### Bug Fixes
