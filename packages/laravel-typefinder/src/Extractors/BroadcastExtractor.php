@@ -501,7 +501,8 @@ class BroadcastExtractor
             }
 
             $name = $reflectionProperty->getName();
-            if (in_array($name, $traitInjectedNames, true)) {
+            // Laravel removes `$broadcastQueue` from the payload (#353).
+            if ($name === 'broadcastQueue' || in_array($name, $traitInjectedNames, true)) {
                 continue;
             }
 
