@@ -897,7 +897,7 @@ class RequestExtractor
     {
         foreach ($rules as $rule) {
             if (is_string($rule) && str_starts_with($rule, 'array:')) {
-                $keys = array_values(array_filter(array_map(trim(...), explode(',', substr($rule, 6))), static fn (string $key): bool => $key !== ''));
+                $keys = array_values(array_filter(array_map(trim(...), $this->ruleParameters($rule)), static fn (string $key): bool => $key !== ''));
 
                 return $keys === [] ? null : $keys;
             }
@@ -1234,9 +1234,8 @@ class RequestExtractor
                 return array_values((array) new ReflectionProperty($rule, 'values')->getValue($rule));
             }
 
-            // Parsed as Laravel parses rule parameters.
             if (is_string($rule) && str_starts_with($rule, 'in:')) {
-                return str_getcsv(substr($rule, 3), ',', '"', '\\');
+                return $this->ruleParameters($rule);
             }
         }
 
@@ -1278,7 +1277,7 @@ class RequestExtractor
 
             // 'array:name,email' — only the listed keys are allowed
             if (str_starts_with($rule, 'array:')) {
-                return $this->keyedArrayType(explode(',', substr($rule, 6)));
+                return $this->keyedArrayType($this->ruleParameters($rule));
             }
 
             $ruleName = explode(':', $rule)[0];
@@ -1491,7 +1490,19 @@ class RequestExtractor
     }
 
     /**
-     * A rule string from a rule name and its parameters.
+     * The parameters of a rule string, parsed as Laravel parses them.
+     *
+     * @return list<string>
+     */
+    private function ruleParameters(string $rule): array
+    {
+        // `in:` has none, which `str_getcsv()` gives as one null.
+        return array_values(array_filter(str_getcsv(explode(':', $rule, 2)[1] ?? '', ',', '"', '\\'), is_string(...)));
+    }
+
+    /**
+     * A rule string from a rule name and its parameters, which are quoted
+     * where {@see self::ruleParameters()} would split them (#322).
      *
      * @param  list<mixed>  $parts
      */
@@ -1503,6 +1514,11 @@ class RequestExtractor
                 ? (string) ($parameter instanceof UnitEnum ? enum_value($parameter) : $parameter)
                 : '',
             $parts,
+        );
+
+        $parameters = array_map(
+            static fn (string $parameter): string => strpbrk($parameter, ',"') === false ? $parameter : '"'.str_replace('"', '""', $parameter).'"',
+            $parameters,
         );
 
         return $parameters === [] ? $name : $name.':'.implode(',', $parameters);
