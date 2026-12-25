@@ -10,6 +10,7 @@ use Pentacore\Typefinder\Analysis\ReturnedArrayReader;
 use Pentacore\Typefinder\Analysis\ReturnedPart;
 use Pentacore\Typefinder\Support\GeneratedClasses;
 use Pentacore\Typefinder\Support\ParsedSource;
+use Pentacore\Typefinder\Support\ResourceList;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
@@ -41,12 +42,12 @@ use ReflectionClass;
  * `mergeWhen()`, …) or missing from another return. A value is typed where
  * that is cheap and certain, else `unknown`:
  *  - scalar literals and casts;
- *  - `new X(…)` and `X::make(…)` (`X`), `X::collection(…)` (`X[]`), for a
+ *  - `new X(…)` and `X::make(…)` (`X`), `X::collection(…)` ({@see ResourceList}), for a
  *    resource X that gets a generated type;
  *  - `$this->col` / `$this->resource->col` when the class docblock names a
  *    generated model with `@mixin` (`Model['col']`, `unknown` when the model
  *    type has no such column);
- *  - a nested literal array (an object, by the same rules);
+ *  - a nested literal array (an object, by the same rules; `never[]` when empty);
  *  - the value of `when()`, `unless()`, `whenLoaded()` and friends, or that
  *    or their default when they have one.
  */
@@ -123,6 +124,8 @@ final readonly class LiteralShapeResolver
             $value instanceof Int_, $value instanceof Float_, $value instanceof Cast\Int_, $value instanceof Cast\Double => $this->ts('number'),
             $value instanceof Cast\Bool_ => $this->ts('boolean'),
             $value instanceof ConstFetch => $this->constant($value),
+            // `[]` in the JSON, not `{}` (#340).
+            $value instanceof Array_ && $value->items === [] => $this->ts('never[]'),
             $value instanceof Array_ => $this->shapeOf([$this->reader->read($value)], $model) ?? self::UNKNOWN,
             $value instanceof New_ => $value->class instanceof Name ? $this->resource($value->class->toString()) : self::UNKNOWN,
             $value instanceof StaticCall => $this->staticCall($value),
@@ -153,7 +156,7 @@ final readonly class LiteralShapeResolver
             'make' => $this->resource($call->class->toString()),
             'collection' => ($resource = $this->resource($call->class->toString())) === self::UNKNOWN
                 ? self::UNKNOWN
-                : ['kind' => 'array', 'of' => $resource],
+                : ResourceList::of($resource['fqcn'], $resource['fqcn']),
             default => self::UNKNOWN,
         };
     }
