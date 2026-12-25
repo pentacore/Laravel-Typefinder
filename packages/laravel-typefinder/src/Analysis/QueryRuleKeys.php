@@ -284,7 +284,7 @@ final class QueryRuleKeys
      * @param  ReflectionClass<object>  $owner  the class that declares the calling method (`self`, `parent`)
      * @return ?ReflectionClass<object>
      */
-    private static function calledClass(MethodCall|StaticCall $call, ReflectionClass $class, ReflectionClass $owner): ?ReflectionClass
+    public static function calledClass(MethodCall|StaticCall $call, ReflectionClass $class, ReflectionClass $owner): ?ReflectionClass
     {
         if ($call instanceof StaticCall) {
             return match ($call->class instanceof Name ? $call->class->toLowerString() : null) {
