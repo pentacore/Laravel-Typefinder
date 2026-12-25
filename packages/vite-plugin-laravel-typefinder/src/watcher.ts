@@ -148,7 +148,6 @@ export class Watcher extends EventEmitter {
                 clearTimeout(timer);
                 child.stdout?.off('data', onData);
                 child.off('exit', onExit);
-                child.off('error', onError);
 
                 try {
                     if (parsed.type !== 'ready') {
@@ -160,6 +159,7 @@ export class Watcher extends EventEmitter {
                         opts.killTimeoutMs ?? 2_000,
                         opts.regenTimeoutMs ?? 120_000,
                     );
+                    child.off('error', onError);
                     child.stderr?.off('data', onStderr);
                     if (output.trim() !== '') {
                         process.stderr.write(`[typefinder] ${output.trimEnd()}\n`);

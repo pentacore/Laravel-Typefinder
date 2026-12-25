@@ -76,6 +76,8 @@ describe('Watcher.spawn', () => {
 
         await expect(promise).rejects.toThrow('malformed handshake');
         expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+        // Given up on, but an error of it must still not be thrown.
+        expect(() => child.emit('error', new Error('kill EPERM'))).not.toThrow();
     });
 
     it('skips and logs what is printed before the handshake (#363)', async () => {
