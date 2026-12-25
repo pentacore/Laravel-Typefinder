@@ -158,6 +158,8 @@ resources/js/typefinder/
 
 Types represent the default JSON-serializable shape of an Eloquent model — the shape you get when you return a model directly from a controller or `toArray()`. Relationships are optional (present only when eagerly loaded) and keyed as `toArray()` serialises them: snake-cased (`blogPosts()` → `blog_posts`) unless the model sets `public static $snakeAttributes = false`, in which case the method name is kept. `$hidden`/`$visible` are respected (they list a relation by its method name, as in Laravel). A `#[TypefinderOverrides]` key or a resource `omit` entry may name a relation by its method name or its snake-cased key.
 
+A column with an accessor has the accessor's type in the read type, as `toArray()` applies it: the return type of `getFooAttribute()`, or of the `get` closure of an `Attribute`. An accessor that does not declare one keeps the column's type, with a warning. The write types always have the column's type.
+
 Relations are found by calling each relation method on a blank model. A method that throws there (it reads the model's data or another relation, as Passport's `Token::user()` does) is typed from its `@return` tag instead, such as `@return BelongsTo<User, $this>`; without one it is left out with a warning. The tag cannot stand in for a `morphTo` or a `belongsToMany` / `morphToMany`, which need the relation itself. A relation to a model with no generated type is typed as the one generated model that extends it, if there is exactly one: `BelongsTo<Illuminate\Foundation\Auth\User, $this>` becomes your `User`.
 
 Any other model with no generated type, such as a vendor model (`Laravel\Passkeys\Passkey` behind Fortify's `passkeys()` relation), is `unknown` with a warning, which fails `--strict`. Give it a type in `typefinder.models.type_map`; a reference to it (a relation, a resource shape, a page prop) is then that type, with no warning. Map it to `'unknown'` to keep it unknown and only silence the warning:
@@ -366,7 +368,7 @@ Classes extending `JsonResource`. The type comes from the first of these that ap
 3. **PHPDoc array shape** on `toArray()` — `@return array{…}` (or `@phpstan-return` / `@psalm-return`, which take precedence, or `@typefinder-return`, which beats them all and is checked by no analyser — for a shape PHPStan or Psalm would reject; with Rector, see [Rector rules](#rector-rules) for a class used only in it), or one composed from documented helpers / a documented parent `toArray()` (see [Composed shapes](#composed-shapes)). A union of shapes, `@return array{key: string}|array{restricted: true}`, becomes `{ key: string } | { restricted: true }`. Applies whether or not the name convention is on.
 4. **Resource collection** — a `ResourceCollection` subclass that does not override `toArray()` is a list of the resource it collects, found as Laravel finds it: `#[Collects]`, `$collects`, or `UserCollection` → `User` / `UserResource` in the same namespace. `export type UserCollection = UserResource[];` (the `{ data: … }` envelope is left to the `Wrapped*` / `*Paginated*` helpers).
 5. **Name convention** — `UserResource` → `User` automatically, when `User` is one of the models typefinder generates (found under `models.paths` and not ignored). Models from other packages and models outside `models.paths` are never matched.
-6. **Literal keys** — a `toArray()` declared in the resource itself that returns only literal-key arrays (no spread, helper call or computed key) is typed from those keys. `when*()`, `whenLoaded()`, `mergeWhen()` keys, and keys missing from another `return`, are optional. Values are typed where it is cheap and certain, otherwise `unknown`: scalar literals and casts, `new XResource(…)` / `XResource::make(…)` (`XResource`), `XResource::collection(…)` (`XResource[]`), nested literal arrays, the value of `when($condition, $value)`, and `$this->column` (`User['column']`) when the class docblock says `@mixin User` for a generated model.
+6. **Literal keys** — a `toArray()` declared in the resource itself that returns only literal-key arrays (no spread, helper call or computed key) is typed from those keys. `when*()`, `whenLoaded()`, `mergeWhen()` keys, and keys missing from another `return`, are optional. Values are typed where it is cheap and certain, otherwise `unknown`: scalar literals and casts, `new XResource(…)` / `XResource::make(…)` (`XResource`), `XResource::collection(…)` (`XResource[]`), nested literal arrays, the value of `when($condition, $value)` (with a default, either of the two), and `$this->column` (`User['column']`) when the class docblock says `@mixin User` for a generated model.
 7. Otherwise the resource is skipped with a warning.
 
 `#[TypefinderIgnore]` skips a resource before any of these run.
@@ -537,6 +539,8 @@ public function share(Request $request): array
 
 Static analysers and Rector do not read `@typefinder-return`, so a class used only in it counts as an unused import: Rector's import cleanup (`withImportNames(removeUnusedImports: true)`) removes its `use` line, and the short name then resolves to the wrong class or to `unknown`. Write such a class fully qualified in the tag (`array<value-of<\App\Enums\Ability>, bool>`), or let `QualifyTypefinderReturnRector` do it (see [Rector rules](#rector-rules)). This applies to a resource's `toArray()` too.
 
+A dotted prop key is nested, as Inertia unpacks it: `'auth.user' => …` is `auth: { user: … }`, in `SharedPageProps` and `PageProps` alike.
+
 `PageProps` entries do not include the shared props. Combine them where you read the props; a page's own prop wins over a shared one of the same name, as in Inertia:
 
 ```typescript
@@ -549,7 +553,7 @@ const { auth, post } = usePage<Props<'Posts/Show'>>().props;
 
 ### Broadcasting (opt-in, `typefinder.broadcasting.enabled`)
 
-Consolidated `broadcasting.d.ts` with four maps: `BroadcastPublicChannels`, `BroadcastPrivateChannels`, `BroadcastPresenceChannels`, and a flat `BroadcastEvents` keyed by broadcast name. Classes implementing `ShouldBroadcast` are discovered automatically; `#[TypefinderBroadcast(payload: [...], channel: ...)]` overrides reflection for the tricky cases.
+Consolidated `broadcasting.d.ts` with four maps: `BroadcastPublicChannels`, `BroadcastPrivateChannels`, `BroadcastPresenceChannels`, and a flat `BroadcastEvents` keyed by broadcast name. When an event uses an `EncryptedPrivateChannel` (or declares the channel type `'encrypted'`), a fifth, `BroadcastEncryptedPrivateChannels`, lists those channels under the names Echo's `encryptedPrivate()` takes. Classes implementing `ShouldBroadcast` are discovered automatically; `#[TypefinderBroadcast(payload: [...], channel: ...)]` overrides reflection for the tricky cases.
 
 An event's payload is typed, first match wins, from:
 

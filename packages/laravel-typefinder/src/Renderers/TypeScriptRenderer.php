@@ -7,6 +7,7 @@ namespace Pentacore\Typefinder\Renderers;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Pentacore\Typefinder\Analysis\DottedProps;
 use Pentacore\Typefinder\Analysis\InertiaSharedProps;
 use Pentacore\Typefinder\Renderers\Concerns\RendersBroadcasting;
 use Pentacore\Typefinder\Renderers\Concerns\RendersModels;
@@ -44,6 +45,12 @@ class TypeScriptRenderer
 
     /** @var array<string, string> TypeScript types of models with no generated type, by class (#274) */
     private array $modelTypeMap = [];
+
+    /** @var list<string> names the file being rendered would have twice ({@see self::withoutNameClashes()}) */
+    private array $clashingNames = [];
+
+    /** @var list<string> every name the file being rendered has, when some clash */
+    private array $takenNames = [];
 
     /** The request renderRequest() is rendering, named in its warnings. */
     private ?string $requestFqcn = null;
@@ -84,6 +91,54 @@ class TypeScriptRenderer
                 $this->modelTypeMap[ltrim($class, '\\')] = trim($type);
             }
         }
+    }
+
+    /**
+     * Render a file, and once more with aliased imports (`Status as
+     * StatusEnum`) when a name it imports is one it declares or also
+     * imports from another module (TS2440 / TS2300, #318).
+     *
+     * @param  Closure(): string  $render
+     */
+    private function withoutNameClashes(Closure $render): string
+    {
+        $output = $render();
+
+        preg_match_all("/^import type \\{ (.+) \\} from '[^']+';$/m", $output, $imports);
+        preg_match_all('/^export type ([A-Za-z_$][\w$]*)/m', $output, $declared);
+        $names = array_merge($declared[1], ...array_map(static fn (string $list): array => explode(', ', $list), $imports[1]));
+
+        $this->clashingNames = array_keys(array_filter(array_count_values($names), static fn (int $count): bool => $count > 1));
+        if ($this->clashingNames === []) {
+            return $output;
+        }
+
+        $this->takenNames = $names;
+
+        try {
+            return $render();
+        } finally {
+            $this->clashingNames = [];
+            $this->takenNames = [];
+        }
+    }
+
+    /**
+     * What an imported type is called in the file: its name, or that with
+     * its category (`StatusEnum`) when the name clashes.
+     */
+    private function localName(string $name, string $category): string
+    {
+        if (! in_array($name, $this->clashingNames, true)) {
+            return $name;
+        }
+
+        $alias = $name.$category;
+        for ($n = 2; in_array($alias, $this->takenNames, true); $n++) {
+            $alias = $name.$category.$n;
+        }
+
+        return $alias;
     }
 
     /**
@@ -307,14 +362,26 @@ class TypeScriptRenderer
      */
     public function renderPages(array $pages, array $allModels, array $allEnums, array $allResources = [], ?array $sharedProps = null): string
     {
-        $imports = [];
-        $entries = [];
-
         $sharedProps ??= InertiaSharedProps::shape(
             app_path('Http/Middleware'),
             $this->onWarn,
             new GeneratedClasses(array_column($allModels, 'fqcn'), array_column($allEnums, 'fqcn'), array_column($allResources, 'fqcn')),
         );
+
+        return $this->withoutNameClashes(fn (): string => $this->renderPageTypes($pages, $allModels, $allEnums, $allResources, $sharedProps));
+    }
+
+    /**
+     * @param  list<array{component: string, props: array<string, string>, optional: list<string>, resolved?: list<string>}>  $pages
+     * @param  list<array>  $allModels
+     * @param  list<array>  $allEnums
+     * @param  list<array>  $allResources
+     * @param  array<string, mixed>  $sharedProps
+     */
+    private function renderPageTypes(array $pages, array $allModels, array $allEnums, array $allResources, array $sharedProps): string
+    {
+        $imports = [];
+        $entries = [];
         $sharedLines = [];
         foreach ($sharedProps['fields'] as $field) {
             $type = $this->renderTypeNode($field['type'], $imports, '', $allModels, $allEnums, $allResources, '');
@@ -324,12 +391,16 @@ class TypeScriptRenderer
         usort($pages, fn (array $a, array $b): int => strcmp((string) $a['component'], (string) $b['component']));
 
         foreach ($pages as $page) {
-            $propLines = [];
+            $fields = [];
             foreach ($page['props'] as $name => $type) {
                 $unwrapped = in_array((string) $name, $page['resolved'] ?? [], true);
                 $resolved = $this->resolvePagePropType((string) $type, $allModels, $allEnums, $allResources, $imports, $unwrapped);
-                $optional = in_array($name, $page['optional'], true) ? '?' : '';
-                $propLines[] = self::propertyKey((string) $name).$optional.': '.$resolved;
+                $fields[] = ['name' => (string) $name, 'type' => ['kind' => 'ts', 'ts' => $resolved], 'optional' => in_array($name, $page['optional'], true)];
+            }
+
+            $propLines = [];
+            foreach (DottedProps::nest($fields) as $field) {
+                $propLines[] = $this->renderObjectField($field, $this->renderTypeNode($field['type'], $imports, '', $allModels, $allEnums, $allResources, ''));
             }
 
             $entries[] = sprintf('  %s: { ', self::stringLiteral((string) $page['component'])).implode('; ', $propLines).' };';
@@ -497,14 +568,17 @@ class TypeScriptRenderer
             $all = $allResources;
             $short = $this->resolveResourceName($fqcn, $allResources ?? []);
             $from = $fromDir === 'resources' ? './'.$short : $prefix.'resources';
+            $kind = 'Resource';
         } elseif (class_exists($fqcn) && is_subclass_of($fqcn, Model::class)) {
             $all = $allModels;
             $short = $this->resolveModelName($fqcn, $allModels ?? []);
             $from = $fromDir === 'models' ? './'.$short : $prefix.'models';
+            $kind = 'Model';
         } elseif (enum_exists($fqcn)) {
             $all = $allEnums;
             $short = $this->resolveEnumName($fqcn, $allEnums ?? []);
             $from = $prefix.'enums';
+            $kind = 'Enum';
         } else {
             return null;
         }
@@ -521,11 +595,14 @@ class TypeScriptRenderer
             return 'unknown';
         }
 
-        if ($fqcn !== $selfFqcn) {
-            $imports[] = sprintf("import type { %s } from '%s';", $short, $from);
+        if ($fqcn === $selfFqcn) {
+            return $short;
         }
 
-        return $short;
+        $local = $this->localName($short, $kind);
+        $imports[] = sprintf("import type { %s } from '%s';", $local === $short ? $short : $short.' as '.$local, $from);
+
+        return $local;
     }
 
     /**
@@ -543,7 +620,7 @@ class TypeScriptRenderer
         $this->requestResources = $allResources;
 
         try {
-            return $this->renderRequestType($request, $allEnums, $extractNested);
+            return $this->withoutNameClashes(fn (): string => $this->renderRequestType($request, $allEnums, $extractNested));
         } finally {
             $this->requestFqcn = null;
             $this->requestModels = null;
@@ -950,9 +1027,9 @@ TS;
 
         foreach ($nodeImports as $import) {
             $imports[] = (string) preg_replace_callback(
-                "/^import type \\{ (\\w+) \\} from '(\\.\\.\\/models|\\.\\/\\w+)';$/",
-                fn (array $match): string => $match[2] === '../models'
-                    ? sprintf("import type { %s } from './%s';", $match[1], $match[1])
+                "/^import type \\{ ((\\w+)(?: as \\w+)?) \\} from '(\\.\\.\\/models|\\.\\/\\w+)';$/",
+                fn (array $match): string => $match[3] === '../models'
+                    ? sprintf("import type { %s } from './%s';", $match[1], $match[2])
                     : sprintf("import type { %s } from '../resources';", $match[1]),
                 $import,
             );

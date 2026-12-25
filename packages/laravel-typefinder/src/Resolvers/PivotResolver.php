@@ -11,11 +11,15 @@ namespace Pentacore\Typefinder\Resolvers;
 final class PivotResolver
 {
     /**
-     * The type name of a pivot table: `role_user` is `RoleUserPivot`.
+     * The type name of a pivot table: `role_user` is `RoleUserPivot`,
+     * `main.role_user` is `MainRoleUserPivot`.
      */
     public static function typeName(string $table): string
     {
-        return str_replace(' ', '', ucwords(str_replace('_', ' ', $table))).'Pivot';
+        $name = str_replace(' ', '', ucwords((string) preg_replace('/[^\pL\pN]+/u', ' ', $table))).'Pivot';
+
+        // An identifier cannot start with a digit.
+        return ctype_digit($name[0]) ? '_'.$name : $name;
     }
 
     /**

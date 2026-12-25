@@ -359,6 +359,17 @@ final readonly class ReturnedArrayReader
         return new ReturnedPart(ReturnedPart::EXPR, conditional: $conditional, expr: $expr, combine: $combine, merged: $merged);
     }
 
+    /**
+     * The `$default` argument of a conditional value helper (`$this->when()`,
+     * `whenLoaded()`, …), positional or named; null without one.
+     */
+    public function defaultValue(MethodCall $call): ?Expr
+    {
+        $position = $call->name instanceof Identifier ? self::WHEN_DEFAULT_POSITION[$call->name->toLowerString()] ?? null : null;
+
+        return $position === null ? null : $this->argument($call, $position, 'default');
+    }
+
     private function isConditional(Expr $value): bool
     {
         // `Inertia::defer(…)->merge()`, `Inertia::optional(…)->once()`: a

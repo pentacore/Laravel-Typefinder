@@ -65,7 +65,8 @@ final class InertiaSharedProps
      * PHPDoc `@return array{…}` on `share()` when it has one, else `unknown`;
      * it is optional when a return lacks it or only adds it conditionally.
      * Keys the doc declares that the code does not show (from
-     * `parent::share()`) are included too.
+     * `parent::share()`) are included too, and a dotted key is nested
+     * ({@see DottedProps}).
      *
      * @param  null|callable(string): void  $onWarn  told about doc types that map to `unknown`
      * @return array{kind: 'object', fields: list<array{name: string, type: array<string, mixed>, optional: bool}>, open: false}
@@ -80,7 +81,8 @@ final class InertiaSharedProps
             $documented = self::documented($class, $source, $method, $mapper);
 
             foreach (self::codeKeys($returns) as $key => $optional) {
-                $fields[$key] = ['name' => $key, 'type' => $documented[$key]['type'] ?? ($fields[$key]['type'] ?? self::UNKNOWN), 'optional' => $optional];
+                $key = (string) $key;
+                $fields[$key] = ['name' => $key, 'type' => $documented[$key]['type'] ?? ($fields[$key]['type'] ?? self::nestedType($documented, $key) ?? self::UNKNOWN), 'optional' => $optional];
             }
 
             foreach ($documented as $key => $field) {
@@ -88,7 +90,28 @@ final class InertiaSharedProps
             }
         }
 
-        return ['kind' => 'object', 'fields' => array_values($fields), 'open' => false];
+        return ['kind' => 'object', 'fields' => DottedProps::nest(array_values($fields)), 'open' => false];
+    }
+
+    /**
+     * The documented type of a dotted key: `auth.user` in `array{auth: array{user: …}}`.
+     *
+     * @param  array<string, array{name: string, type: array<string, mixed>, optional: bool}>  $documented
+     * @return ?array<string, mixed>
+     */
+    private static function nestedType(array $documented, string $key): ?array
+    {
+        $type = ['kind' => 'object', 'fields' => array_values($documented)];
+
+        foreach (explode('.', $key) as $segment) {
+            $type = array_find($type['fields'] ?? [], static fn (array $field): bool => $field['name'] === $segment)['type'] ?? null;
+
+            if ($type === null) {
+                return null;
+            }
+        }
+
+        return $type;
     }
 
     /**

@@ -47,7 +47,8 @@ use ReflectionClass;
  *    generated model with `@mixin` (`Model['col']`, `unknown` when the model
  *    type has no such column);
  *  - a nested literal array (an object, by the same rules);
- *  - the value of `when()`, `unless()`, `whenLoaded()` and friends.
+ *  - the value of `when()`, `unless()`, `whenLoaded()` and friends, or that
+ *    or their default when they have one.
  */
 final readonly class LiteralShapeResolver
 {
@@ -191,7 +192,8 @@ final readonly class LiteralShapeResolver
 
     /**
      * The value of `$this->when($c, $value)` and its friends (an arrow
-     * function's body); the key is already optional.
+     * function's body); the key is already optional. With a default the key
+     * is always there, as either of the two (#332).
      *
      * @return array<string, mixed>
      */
@@ -208,9 +210,25 @@ final readonly class LiteralShapeResolver
             return self::UNKNOWN;
         }
 
-        $value = $arg->value instanceof ArrowFunction ? $arg->value->expr : $arg->value;
+        $type = $this->valueType($this->unwrap($arg->value), $model);
+        $default = $this->reader->defaultValue($call);
 
-        return $this->valueType($value, $model);
+        if (! $default instanceof Expr) {
+            return $type;
+        }
+
+        $defaultType = $this->valueType($this->unwrap($default), $model);
+
+        return match (true) {
+            $type === $defaultType => $type,
+            $type === self::UNKNOWN, $defaultType === self::UNKNOWN => self::UNKNOWN,
+            default => ['kind' => 'union', 'of' => [$type, $defaultType]],
+        };
+    }
+
+    private function unwrap(Expr $value): Expr
+    {
+        return $value instanceof ArrowFunction ? $value->expr : $value;
     }
 
     /**
