@@ -557,21 +557,33 @@ class TypeScriptRenderer
 
                 $isUnionMember = ! $unwrapped && preg_match('/(?:^|[|(])\s*$/', substr($type, 0, $offset)) === 1
                     && preg_match('/^\s*(?:$|[|)])/', substr($type, $offset + strlen($name))) === 1;
-                $wrap = $isUnionMember
-                    ? ResourceWrapper::key($fqcn, array_find($allResources, fn (array $resource): bool => ($resource['fqcn'] ?? null) === $fqcn), $allModels)
-                    : null;
-
-                if ($wrap === null) {
+                if (! $isUnionMember) {
                     return $resolved;
                 }
 
+                $resource = array_find($allResources, fn (array $resource): bool => ($resource['fqcn'] ?? null) === $fqcn);
+                $wrap = ResourceWrapper::key($fqcn, $resource, $allModels);
+
                 if ($wrap === 'data') {
                     $imports[] = "import type { WrappedResource } from './helpers';";
-
-                    return sprintf('WrappedResource<%s>', $resolved);
                 }
 
-                return sprintf('{ %s }', self::member($wrap, $resolved));
+                $response = match ($wrap) {
+                    null => $resolved,
+                    'data' => sprintf('WrappedResource<%s>', $resolved),
+                    default => sprintf('{ %s }', self::member($wrap, $resolved)),
+                };
+
+                if (! isset($resource['with'])) {
+                    return $response;
+                }
+
+                // What with() adds is next to the wrapped data (#338).
+                $with = $resource['name'].'With';
+                $local = $this->localName($with, 'Resource');
+                $imports[] = sprintf("import type { %s } from './resources/%s';", $local === $with ? $with : $with.' as '.$local, $resource['name']);
+
+                return sprintf(trim($type) === $name ? '%s & %s' : '(%s & %s)', $response, $local);
             },
             $type,
             flags: PREG_OFFSET_CAPTURE,
