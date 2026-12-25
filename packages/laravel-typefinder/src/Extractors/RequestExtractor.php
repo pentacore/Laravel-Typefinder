@@ -8,6 +8,7 @@ use BackedEnum;
 use ErrorException;
 use Illuminate\Contracts\Validation\ParameterizedRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ConditionalRules;
 use Illuminate\Validation\NestedRules;
@@ -1628,7 +1629,7 @@ class RequestExtractor
 
     /**
      * Resolve the types of a Rule::anyOf() instance: each inner rule set is
-     * resolved independently, then deduplicated.
+     * resolved independently, then deduplicated. A keyed set is an object.
      *
      * @return list<mixed>
      */
@@ -1637,11 +1638,34 @@ class RequestExtractor
         $types = [];
 
         foreach ((array) new ReflectionProperty($anyOf, 'rules')->getValue($anyOf) as $ruleSet) {
-            $type = $this->resolveType($this->normalizeRules($ruleSet));
+            $type = is_array($ruleSet) && Arr::isAssoc($ruleSet)
+                ? $this->keyedRuleSetType($ruleSet)
+                : $this->resolveType($this->normalizeRules($ruleSet));
             $types[serialize($type)] = $type;
         }
 
         return array_values($types);
+    }
+
+    /**
+     * The object a keyed rule set of `Rule::anyOf()` validates: its (dotted)
+     * keys are those of the value (#320).
+     *
+     * @param  array<array-key, mixed>  $ruleSet
+     */
+    private function keyedRuleSetType(array $ruleSet): mixed
+    {
+        $root = ['rules' => null, 'children' => []];
+
+        foreach ($ruleSet as $key => $rules) {
+            $node = &$this->treeNode($root, (string) $key);
+            $node['rules'] = $this->normalizeRules($rules);
+            unset($node);
+        }
+
+        $shape = $this->resolveShape($root, 'Rule::anyOf()');
+
+        return isset($shape['children']) ? ['object' => $shape] : $shape['type'];
     }
 
     /**
