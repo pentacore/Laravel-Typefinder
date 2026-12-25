@@ -170,7 +170,9 @@ final class FileExtractor
      */
     private function request(string $class, string $prefix): ?array
     {
-        $this->requestExtractor ??= new RequestExtractor;
+        $this->requestExtractor ??= new RequestExtractor(
+            new GeneratedClasses($this->generatedClasses('models'), $this->generatedClasses('enums')),
+        );
         if (! $this->requestExtractor->isEmittable($class)) {
             return null;
         }

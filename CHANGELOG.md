@@ -1,3 +1,13 @@
+## [8.9.0](https://github.com/pentacore/Laravel-Typefinder/compare/v8.8.1...v8.9.0) (2026-12-25)
+
+### Features
+
+* declare page props a helper resolves with TypefinderPage's resolved option ([#289](https://github.com/pentacore/Laravel-Typefinder/issues/289)) ([a14c1c8](https://github.com/pentacore/Laravel-Typefinder/commit/a14c1c8f7f4ad515b5ebe8f4e1ec3cfb3ef89756))
+
+### Bug Fixes
+
+* type a bare array rule from its [@var](https://github.com/var) PHPDoc ([#290](https://github.com/pentacore/Laravel-Typefinder/issues/290)) ([48055a7](https://github.com/pentacore/Laravel-Typefinder/commit/48055a702578c382c3611a61fe5d64e4e74f92a9))
+
 ## [8.8.1](https://github.com/pentacore/Laravel-Typefinder/compare/v8.8.0...v8.8.1) (2026-12-18)
 
 ### Bug Fixes

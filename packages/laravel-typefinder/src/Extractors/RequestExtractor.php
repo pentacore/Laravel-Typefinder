@@ -28,10 +28,18 @@ use Pentacore\Typefinder\Attributes\TypefinderIgnore;
 use Pentacore\Typefinder\Attributes\TypefinderOverrides;
 use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
 use Pentacore\Typefinder\Resolvers\PhpDocReader;
+use Pentacore\Typefinder\Resolvers\PhpDocScope;
+use Pentacore\Typefinder\Resolvers\PhpDocTypeMapper;
 use Pentacore\Typefinder\Support\ClassDiscovery;
+use Pentacore\Typefinder\Support\GeneratedClasses;
 use Pentacore\Typefinder\Support\NullSafeProxy;
+use PHPStan\PhpDocParser\Ast\Type\ArrayShapeNode;
+use PHPStan\PhpDocParser\Ast\Type\ArrayTypeNode;
 use PHPStan\PhpDocParser\Ast\Type\GenericTypeNode;
 use PHPStan\PhpDocParser\Ast\Type\IdentifierTypeNode;
+use PHPStan\PhpDocParser\Ast\Type\NullableTypeNode;
+use PHPStan\PhpDocParser\Ast\Type\TypeNode;
+use PHPStan\PhpDocParser\Ast\Type\UnionTypeNode;
 use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionProperty;
@@ -169,6 +177,29 @@ class RequestExtractor
     protected array $declaredContainers = [];
 
     /**
+     * The type each rule key's `@var` PHPDoc states, with the class or trait
+     * whose file it is written in.
+     *
+     * @var array<string, array{type: TypeNode, class: class-string}>
+     */
+    protected array $varTypes = [];
+
+    private readonly PhpDocReader $phpDocReader;
+
+    private readonly PhpDocTypeMapper $phpDocTypeMapper;
+
+    /**
+     * @param  ?GeneratedClasses  $classes  the models, enums and resources a `@var` may name (discovered from config when null)
+     */
+    public function __construct(?GeneratedClasses $classes = null)
+    {
+        $this->phpDocReader = new PhpDocReader(static function (string $message): void {});
+        $this->phpDocTypeMapper = new PhpDocTypeMapper($classes ?? new GeneratedClasses, function (string $message): void {
+            $this->warnings[] = $message;
+        });
+    }
+
+    /**
      * Extract type information from a single FormRequest class.
      *
      * @param  class-string<FormRequest>  $requestClass
@@ -205,7 +236,8 @@ class RequestExtractor
         }
 
         $overrides = $this->getTypeOverrides($reflectionClass);
-        $this->declaredContainers = $this->declaredContainers($reflectionClass);
+        $this->varTypes = $this->varTypes($reflectionClass);
+        $this->declaredContainers = $this->declaredContainers();
 
         // Declaring the fields with #[TypefinderOverrides] is the remedy, so it acknowledges the warning (#233).
         $branchReads = RequestStateBranches::in($reflectionClass);
@@ -242,21 +274,132 @@ class RequestExtractor
     }
 
     /**
+     * The type each rule key's `@var` PHPDoc states.
+     *
+     * @param  ReflectionClass<FormRequest>  $reflectionClass
+     * @return array<string, array{type: TypeNode, class: class-string}>
+     */
+    protected function varTypes(ReflectionClass $reflectionClass): array
+    {
+        $types = [];
+
+        foreach (QueryRuleKeys::docs($reflectionClass->getName()) as $key => ['doc' => $doc, 'class' => $class]) {
+            $type = $this->phpDocReader->parseDoc($doc)?->getVarTagValues()[0]->type ?? null;
+
+            if ($type instanceof TypeNode) {
+                $types[$key] = ['type' => $type, 'class' => $class];
+            }
+        }
+
+        return $types;
+    }
+
+    /**
+     * The type a key's `@var` PHPDoc gives a bare `array` or `list` rule,
+     * one with no rules for its items or keys (#290); null without a `@var`
+     * that says more than the rule does. Whether the key may be null is up
+     * to its rules. As with `.*` rules, `array<V>` and `V[]` do not say
+     * whether the keys are strings: a list under a `list` rule, else either.
+     */
+    protected function documentedArrayType(string $path, bool $isList): ?string
+    {
+        if (! isset($this->varTypes[$path])) {
+            return null;
+        }
+
+        ['type' => $type, 'class' => $class] = $this->varTypes[$path];
+        $scopes = [];
+        $scope = $this->phpDocReader->scopeFor($class, $class, $scopes);
+        $members = $scope instanceof PhpDocScope ? $this->arrayMembers($type, $scope, $isList) : null;
+
+        if ($members === null || $members === []) {
+            return null;
+        }
+
+        $types = array_map(
+            fn (array $member): string => new TypeScriptRenderer()->renderTypeNodeWithClassNames(
+                $this->phpDocTypeMapper->map($member[0], $member[1], $path, origin: '@var PHPDoc'),
+            ),
+            $members,
+        );
+
+        return implode(' | ', array_unique($types));
+    }
+
+    /**
+     * The array types a `@var` type is a union of, `null` left out, each with
+     * the scope to read it in; null when it has a member that is none (or a
+     * plain `array`, which says nothing).
+     *
+     * @param  list<string>  $aliases  the aliases being expanded, so a circular one ends
+     * @return ?list<array{TypeNode, PhpDocScope}>
+     */
+    private function arrayMembers(TypeNode $type, PhpDocScope $scope, bool $isList, array $aliases = []): ?array
+    {
+        if ($type instanceof NullableTypeNode) {
+            return $this->arrayMembers($type->type, $scope, $isList, $aliases);
+        }
+
+        if ($type instanceof UnionTypeNode) {
+            $members = [];
+
+            foreach ($type->types as $member) {
+                $memberTypes = $this->arrayMembers($member, $scope, $isList, $aliases);
+
+                if ($memberTypes === null) {
+                    return null;
+                }
+
+                array_push($members, ...$memberTypes);
+            }
+
+            return $members;
+        }
+
+        if ($type instanceof IdentifierTypeNode) {
+            if (strtolower($type->name) === 'null') {
+                return [];
+            }
+
+            $alias = in_array($type->name, $aliases, true) ? null : $scope->alias($type->name);
+
+            return $alias === null
+                ? null
+                : $this->arrayMembers($alias['type'], $alias['scope'] ?? $scope, $isList, [...$aliases, $type->name]);
+        }
+
+        $isGenericArray = $type instanceof GenericTypeNode
+            && in_array(strtolower($type->type->name), ['array', 'non-empty-array', 'list', 'non-empty-list'], true);
+
+        $itemType = match (true) {
+            $type instanceof ArrayTypeNode => $type->type,
+            $isGenericArray && count($type->genericTypes) === 1 && ! str_ends_with(strtolower($type->type->name), 'list') => $type->genericTypes[0],
+            default => null,
+        };
+
+        if ($itemType instanceof TypeNode) {
+            $type = $isList
+                ? new GenericTypeNode(new IdentifierTypeNode('list'), [$itemType])
+                : new GenericTypeNode(new IdentifierTypeNode('array'), [new IdentifierTypeNode('array-key'), $itemType]);
+
+            return [[$type, $scope]];
+        }
+
+        return $isGenericArray || $type instanceof ArrayShapeNode ? [[$type, $scope]] : null;
+    }
+
+    /**
      * The container each rule key's `@var` PHPDoc declares, for keys whose
      * `.*` rules type the items: `array<string, V>` is a map, `list<V>` and
      * `array<int, V>` a list. Any other `@var` declares neither.
      *
-     * @param  ReflectionClass<FormRequest>  $reflectionClass
      * @return array<string, 'map'|'list'>
      */
-    protected function declaredContainers(ReflectionClass $reflectionClass): array
+    protected function declaredContainers(): array
     {
-        $reader = new PhpDocReader(static function (string $message): void {});
         $containers = [];
 
-        foreach (QueryRuleKeys::docs($reflectionClass->getName()) as $key => $doc) {
-            $type = $reader->parseDoc($doc)?->getVarTagValues()[0]->type ?? null;
-
+        foreach ($this->varTypes as $key => ['type' => $type]) {
             if (! $type instanceof GenericTypeNode) {
                 continue;
             }
@@ -487,7 +630,15 @@ class RequestExtractor
             $this->confirmations[$key] = $confirmationKey;
 
             $node = &$this->treeNode($root, $confirmationKey);
-            $node['rules'] ??= $this->withoutRule($rules, $isConfirmed);
+
+            if ($node['rules'] === null) {
+                $node['rules'] = $this->withoutRule($rules, $isConfirmed);
+
+                if (isset($this->varTypes[$key])) {
+                    $this->varTypes[$confirmationKey] ??= $this->varTypes[$key];
+                }
+            }
+
             unset($node);
         }
     }
@@ -719,6 +870,10 @@ class RequestExtractor
 
         // The node's own rule decides, unless it has keys below it and is an
         // array or has no type of its own.
+        if ($node['children'] === [] && in_array($ownType, [self::ARRAY_TYPE, self::LIST_TYPE], true)) {
+            return ['type' => $this->documentedArrayType($path, $ownType === self::LIST_TYPE) ?? $ownType];
+        }
+
         if ($node['children'] === [] || ($ownType !== 'unknown' && ! $this->isArrayRule($rules))) {
             return ['type' => $ownType];
         }

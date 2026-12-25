@@ -64,8 +64,11 @@ class ControllerExtractor
                     'component' => $instance->component,
                     'props' => $props,
                     'optional' => $instance->optional,
-                    // Props the action passes as `->resolve()`d arrays: never wrapped (#287).
-                    'resolved' => array_values(array_intersect($this->resolvedProps($source, $instance->component), array_map(strval(...), array_keys($props)))),
+                    // Props passed as `->resolve()`d arrays, as the action's render shows (#287) or the attribute says (#289): never wrapped.
+                    'resolved' => array_values(array_intersect(
+                        array_map(strval(...), array_keys($props)),
+                        [...$this->resolvedProps($source, $instance->component), ...$instance->resolved],
+                    )),
                     'source' => $source,
                 ];
             }

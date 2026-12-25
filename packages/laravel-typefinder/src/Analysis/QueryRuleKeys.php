@@ -51,7 +51,7 @@ use ReflectionMethod;
  *    `app(X::class)->rules()` and `resolve(X::class)->rules()`.
  *
  * {@see docs()} reads the docblock on each rule key from the same methods,
- * for the `@var` a key may declare its container with (#259).
+ * for the `@var` a key may declare its container (#259) or type (#290) with.
  *
  * Never evaluates anything.
  */
@@ -79,7 +79,8 @@ final class QueryRuleKeys
      * The first docblock a key has wins.
      *
      * @param  class-string  $request
-     * @return array<string, string> docblock text by rule key
+     * @return array<string, array{doc: string, class: class-string}> docblock text by rule key, with the class or
+     *                                                                trait whose file it is written in
      */
     public static function docs(string $request): array
     {
@@ -95,7 +96,7 @@ final class QueryRuleKeys
      * Read the tags in one method, then in the methods it takes rules from.
      *
      * @param  ReflectionClass<object>  $class  the class the method is called on
-     * @param  array{keys: list<string>, unreadable: int, docs: array<string, string>}  $found
+     * @param  array{keys: list<string>, unreadable: int, docs: array<string, array{doc: string, class: class-string}>}  $found
      * @param  array<string, true>  $seen  methods already read, so recursion ends
      */
     private static function collect(ReflectionClass $class, string $methodName, array &$found, array &$seen): void
@@ -121,7 +122,7 @@ final class QueryRuleKeys
             $doc = ($item->getDocComment() ?? $item->key?->getDocComment())?->getText();
 
             if ($doc !== null && $item->key instanceof String_) {
-                $found['docs'][$item->key->value] ??= $doc;
+                $found['docs'][$item->key->value] ??= ['doc' => $doc, 'class' => self::writtenIn($method)];
             }
 
             if ($doc === null || preg_match('/@query\b/', $doc) !== 1) {
@@ -335,6 +336,23 @@ final class QueryRuleKeys
         }
 
         return $argument->value->class;
+    }
+
+    /**
+     * The class or trait a method is written in: a trait's method reports
+     * the using class as its declaring class.
+     *
+     * @return class-string
+     */
+    private static function writtenIn(ReflectionMethod $method): string
+    {
+        $owner = $method->getDeclaringClass();
+        $source = ParsedSource::forFile((string) $method->getFileName());
+
+        return array_find(
+            [$owner->getName(), ...$owner->getTraitNames()],
+            static fn (string $candidate): bool => $source?->methodNode($candidate, $method->getName()) instanceof ClassMethod,
+        ) ?? $owner->getName();
     }
 
     /**

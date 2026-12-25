@@ -50,4 +50,11 @@ class ResolvedPropController
 
         return Inertia::render('Resolved/Mixed', ['post' => PostResource::make($post)]);
     }
+
+    /** The helper resolves both; only `post` is declared so (#289). */
+    #[TypefinderPage('Resolved/Helper', ['post' => 'PostResource', 'editor' => 'UserResource|null'], optional: ['editor'], resolved: ['post', 'missing'])]
+    public function helper(Post $post): mixed
+    {
+        return Inertia::render('Resolved/Helper', ResolvedPropData::for($post));
+    }
 }

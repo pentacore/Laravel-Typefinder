@@ -54,10 +54,14 @@ final readonly class TypefinderPage
      * @param  string  $component  Inertia component name, e.g. `'Users/Show'`.
      * @param  array<string, string>  $props  Prop name → TS type string, class-string or PHPDoc type.
      * @param  list<string>  $optional  Prop names emitted as `name?: T` (non-required).
+     * @param  list<string>  $resolved  Props passed as a resource's `->resolve()` array, so typed without
+     *                                  its `data` wrapper. Only needed when the action's own render call
+     *                                  does not show it (a helper builds the props); see #289.
      */
     public function __construct(
         public string $component,
         public array $props = [],
         public array $optional = [],
+        public array $resolved = [],
     ) {}
 }
