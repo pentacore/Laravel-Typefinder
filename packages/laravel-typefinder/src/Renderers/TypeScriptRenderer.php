@@ -1032,6 +1032,10 @@ TS;
                 return 'Record<string, '.$this->resolveTypeString($type['recordOf'], false, $allEnums, $imports, $fromDir, $selfFqcn, $allModels, $allResources).'>';
             }
 
+            if (isset($type['object'])) {
+                return $this->inlineObject($type['object'], $allEnums, $imports, $fromDir, $selfFqcn, $allModels, $allResources);
+            }
+
             if (isset($type['in'])) {
                 // Numbers are the values of an `in` rule on a numeric field.
                 $values = array_map(fn (int|float|string $v): string => is_string($v) ? self::stringLiteral($v) : (string) $v, $type['in']);
@@ -1051,6 +1055,28 @@ TS;
         }
 
         return 'unknown';
+    }
+
+    /**
+     * A request field's nested shape as a type on one line, for a member of a
+     * union: `{ name: string; tags?: string[] }`.
+     *
+     * @param  array{type: string, children: list<array>, arrayDepth?: int, nullableItems?: list<bool>, container?: 'map'|'both'}  $shape
+     * @param  list<string>  $imports
+     */
+    private function inlineObject(array $shape, ?array $allEnums, array &$imports, string $fromDir, ?string $selfFqcn, ?array $allModels, ?array $allResources): string
+    {
+        $members = [];
+        foreach ($shape['children'] as $child) {
+            $type = isset($child['children'])
+                ? $this->inlineObject($child, $allEnums, $imports, $fromDir, $selfFqcn, $allModels, $allResources)
+                : $this->resolveTypeString($child['type'], (bool) $child['nullable'], $allEnums, $imports, $fromDir, $selfFqcn, $allModels, $allResources);
+            $members[] = self::propertyKey((string) $child['name']).($child['required'] ? '' : '?').': '.self::appendNullable($type, (bool) $child['nullable']);
+        }
+
+        $object = '{ '.implode('; ', $members).' }';
+
+        return implode(' | ', array_map(static fn (array $wrapper): string => $wrapper[0].$object.$wrapper[1], $this->containerWrappers($shape)));
     }
 
     /**
@@ -1258,17 +1284,7 @@ TS;
             return;
         }
 
-        // `items.*.*.name` is an array of arrays of objects; `nullableItems`
-        // says, from the outer array in, which may hold null: `({ … } | null)[]`.
-        // `container` says whether the outer one is a list, a map with string
-        // keys or either (#259): `{ … }[] | Record<string, { … }>`.
-        $depth = $isObjectArray ? max(1, (int) ($field['arrayDepth'] ?? 1)) : 0;
-        $nullableItems = $field['nullableItems'] ?? array_fill(0, $depth, false);
-        $wrappers = match ($isObjectArray ? $field['container'] ?? 'list' : 'list') {
-            'map' => [$this->containerWrapper($nullableItems, true)],
-            'both' => [$this->containerWrapper($nullableItems, false), $this->containerWrapper($nullableItems, true)],
-            default => [$this->containerWrapper($nullableItems, false)],
-        };
+        $wrappers = $this->containerWrappers($field);
 
         if ($extractNested) {
             $nestedName = $this->nestedTypeName($typeName, (string) $field['name'], $extractedTypes);
@@ -1303,6 +1319,29 @@ TS;
         }
 
         $lines[] = sprintf('%s}%s%s;', $prefix, $close, $nullable ? ' | null' : '');
+    }
+
+    /**
+     * What wraps the object type of a field with `children`, once per
+     * container it may be in.
+     *
+     * `items.*.*.name` is an array of arrays of objects; `nullableItems`
+     * says, from the outer array in, which may hold null: `({ … } | null)[]`.
+     * `container` says whether the outer one is a list, a map with string
+     * keys or either (#259): `{ … }[] | Record<string, { … }>`.
+     *
+     * @return non-empty-list<array{string, string}>
+     */
+    private function containerWrappers(array $field): array
+    {
+        $isObjectArray = $field['type'] === 'object-array';
+        $nullableItems = $field['nullableItems'] ?? array_fill(0, $isObjectArray ? max(1, (int) ($field['arrayDepth'] ?? 1)) : 0, false);
+
+        return match ($isObjectArray ? $field['container'] ?? 'list' : 'list') {
+            'map' => [$this->containerWrapper($nullableItems, true)],
+            'both' => [$this->containerWrapper($nullableItems, false), $this->containerWrapper($nullableItems, true)],
+            default => [$this->containerWrapper($nullableItems, false)],
+        };
     }
 
     /**
