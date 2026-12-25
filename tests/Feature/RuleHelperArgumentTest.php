@@ -47,6 +47,8 @@ final class RuleHelperArgumentTest extends ScratchAppTestCase
         yield 'rule parameter in a variable' => ['$max = $user ? 5 : 10; return ["a" => ["string", "max:{$max}"]];', ''];
         yield 'rule parameter in a helper' => ['return ["a" => $this->since($user ? $user->since : "2000-01-01")];', 'private function since(string $date): array { return ["date", "after:".$date]; }'];
 
+        yield 'variable with a pipe in a rule object' => ['$name = $user ? "a|b" : "c"; return ["a" => ["string", Rule::unique("t")->where("x", $name)]];', ''];
+
         yield 'custom rule' => ['return ["a" => ["string", new \Tests\Fixtures\Rules\FreeEmail('.self::ID.')]];', ''];
         yield 'custom rule in a helper' => ['return ["a" => $this->email('.self::ID.')];', 'private function email(?int $id): array { return ["string", new \Tests\Fixtures\Rules\FreeEmail($id)]; }'];
         yield 'rule of the older contract' => ['return ["a" => ["string", new \Illuminate\Validation\Rules\Can("edit", ['.self::ID.'])]];', ''];
@@ -82,6 +84,10 @@ final class RuleHelperArgumentTest extends ScratchAppTestCase
         yield 'condition of required_if' => ['return ["a" => ["string", "required_if:".($user ? "b,1" : "c,1")]];', ''];
         yield 'values of in after another rule' => ['return ["a" => "max:5|in:".($user ? "x,y" : "x")];', ''];
         yield 'rule after a parameter' => ['return ["a" => "max:".($user ? "5|integer" : "5|string")];', ''];
+        yield 'rule after a parameter in a variable' => ['$max = $user ? "5|integer" : "5"; return ["a" => "max:".$max];', ''];
+        yield 'rule after a parameter in a copied variable' => ['$max = $user ? "5|integer" : "5"; $same = $max; return ["a" => "max:{$same}"];', ''];
+        yield 'rule after a parameter in a helper' => ['return ["a" => $this->max($user ? "5|integer" : "5")];', 'private function max(string $max): string { return "max:".$max; }'];
+        yield 'rule after a parameter in a variable to a helper' => ['$max = $user ? "5|integer" : "5"; return ["a" => $this->max($max)];', 'private function max(string $max): string { return "max:".$max; }'];
         yield 'rule name' => ['return ["a" => ["string", ($user ? "in:" : "max:")."5"]];', ''];
         yield 'rule parameter or another rule' => ['return ["a" => $user ? "after:".$user->since : "integer"];', ''];
         yield 'assigned in a rule parameter' => ['$r = ["a" => "max:".($max = $user ? 5 : 10)]; if ($max > 5) { $r["b"] = "string"; } return $r;', ''];

@@ -190,7 +190,10 @@ final class RequestStateBranches
 
         /** @var list<New_> $calls */
         $calls = $finder->find($stmts, self::isCustomRule(...));
-        $values = array_merge(...array_map(static fn (New_ $new): array => $new->getArgs(), $calls), ...self::ruleParameters($stmts));
+        $parameters = array_merge(...self::ruleParameters($stmts));
+        $values = array_merge($parameters, ...array_map(static fn (New_ $new): array => $new->getArgs(), $calls));
+        /** @var array<string, true> $written the variables whose text can end up in a rule string */
+        $written = self::variablesIn($parameters);
 
         foreach ($values as $value) {
             // A variable assigned in the value can be used elsewhere.
@@ -207,8 +210,9 @@ final class RequestStateBranches
 
             foreach ($target instanceof ReflectionClass ? $call->getArgs() : [] as $position => $arg) {
                 // A variable assigned in the argument can be used after the call.
-                if (! $finder->findFirstInstanceOf($arg, Assign::class) instanceof Assign && self::argumentConfigures($target, $call, $arg, $position, $seen)) {
+                if (! $finder->findFirstInstanceOf($arg, Assign::class) instanceof Assign && ! self::addsRule([$arg]) && self::argumentConfigures($target, $call, $arg, $position, $seen)) {
                     $mark([$arg]);
+                    $written += self::variablesIn([$arg]);
                 }
             }
         }
@@ -225,10 +229,12 @@ final class RequestStateBranches
 
         // Again after each variable found, as another may be assigned to it.
         do {
-            $found = array_find_key($assigned, static fn (array $values, string $name): bool => self::onlyConfigures($stmts, $name, $configuring + self::ownUses($name, $values)));
+            $found = array_find_key($assigned, static fn (array $values, string $name): bool => (! isset($written[$name]) || ! self::addsRule($values))
+                && self::onlyConfigures($stmts, $name, $configuring + self::ownUses($name, $values)));
 
             if ($found !== null) {
                 $mark($assigned[$found]);
+                $written += isset($written[$found]) ? self::variablesIn($assigned[$found]) : [];
                 unset($assigned[$found]);
             }
         } while ($found !== null);
@@ -321,8 +327,35 @@ final class RequestStateBranches
 
         return isset($rule[1])
             && in_array(Str::snake(Str::studly(trim($rule[0]))), self::PARAMETER_RULES, true)
-            // `'max:'.($x ? '5|integer' : '5')` adds a rule.
-            && ! new NodeFinder()->findFirst($expr, static fn (Node $node): bool => ($node instanceof String_ || $node instanceof InterpolatedStringPart) && str_contains($node->value, '|')) instanceof Node;
+            && ! self::addsRule([$expr]);
+    }
+
+    /**
+     * Whether text written into a rule string can add a rule to it, as in
+     * `'max:'.($x ? '5|integer' : '5')`.
+     *
+     * @param  list<Node>  $nodes
+     */
+    private static function addsRule(array $nodes): bool
+    {
+        return new NodeFinder()->findFirst($nodes, static fn (Node $node): bool => ($node instanceof String_ || $node instanceof InterpolatedStringPart) && str_contains($node->value, '|')) instanceof Node;
+    }
+
+    /**
+     * @param  list<Node>  $nodes
+     * @return array<string, true> by name
+     */
+    private static function variablesIn(array $nodes): array
+    {
+        $names = [];
+
+        foreach (new NodeFinder()->findInstanceOf($nodes, Variable::class) as $variable) {
+            if (is_string($variable->name)) {
+                $names[$variable->name] = true;
+            }
+        }
+
+        return $names;
     }
 
     /**
