@@ -12,6 +12,7 @@ use Pentacore\Typefinder\Analysis\ReturnedArrayReader;
 use Pentacore\Typefinder\Analysis\ReturnedPart;
 use Pentacore\Typefinder\Support\GeneratedClasses;
 use Pentacore\Typefinder\Support\ParsedSource;
+use Pentacore\Typefinder\Support\ResourceList;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
@@ -204,58 +205,83 @@ final class PhpDocShapeResolver
         $scope = $this->docs->scopeFor($declaring, $resource, $scopes);
         $shape = $scope instanceof PhpDocScope ? $this->docs->shapeOf($type, $scope, allowShapeUnion: $allowShapeUnion) : null;
 
-        return $shape === null ? null : $this->phpDocTypeMapper->map($shape[0], $shape[1], '', collectionElement: $this->collectedResources($declaring));
+        return $shape === null ? null : $this->phpDocTypeMapper->map($shape[0], $shape[1], '', collectionType: $this->collectedResources($declaring));
     }
 
     /**
-     * The element of each resource collection that `toArray()` builds with
+     * The type of each resource collection that `toArray()` builds with
      * `X::collection(…)`, by field path (#276): what a key documented as a
-     * bare `AnonymousResourceCollection` holds.
+     * bare `AnonymousResourceCollection` is.
      *
      * @param  class-string  $declaring  the class or trait whose `toArray()` is documented
      * @return callable(string): ?array<string, mixed>
      */
     private function collectedResources(string $declaring): callable
     {
-        $elements = null;
+        $lists = null;
 
-        return function (string $fieldPath) use ($declaring, &$elements): ?array {
-            if ($elements === null) {
+        return function (string $fieldPath) use ($declaring, &$lists): ?array {
+            if ($lists === null) {
                 $literal = class_exists($declaring) ? $this->literalShapeResolver->resolve(new ReflectionClass($declaring)) : null;
-                $elements = self::collectElements($literal, '');
+                $lists = self::resourceLists($literal, '');
             }
 
-            return $elements[$fieldPath] ?? null;
+            return $lists[$fieldPath] ?? null;
         };
     }
 
     /**
-     * The array-of-resource values in a literal shape, by field path.
+     * The lists of resources in a literal shape, by field path.
      *
      * @param  ?array<string, mixed>  $type
      * @return array<string, array<string, mixed>>
      */
-    private static function collectElements(?array $type, string $path): array
+    private static function resourceLists(?array $type, string $path): array
     {
         if (($type['kind'] ?? null) !== 'object') {
             return [];
         }
 
-        $elements = [];
+        $lists = [];
 
         foreach ($type['fields'] as $field) {
             $fieldPath = $path === '' ? (string) $field['name'] : $path.'.'.$field['name'];
             $value = $field['type'];
-            $of = $value['of'] ?? null;
+            $list = self::resourceList($value);
 
-            if (($value['kind'] ?? null) === 'array' && is_array($of) && ($of['kind'] ?? null) === 'resource') {
-                $elements[$fieldPath] = $of;
+            if ($list !== null) {
+                $lists[$fieldPath] = $list;
             }
 
-            $elements += self::collectElements($value, $fieldPath);
+            $lists += self::resourceLists($value, $fieldPath);
         }
 
-        return $elements;
+        return $lists;
+    }
+
+    /**
+     * The type when it is a {@see ResourceList}, without the null of a
+     * relation that may be empty: the doc says whether there is one (#412).
+     *
+     * @param  array<string, mixed>  $type
+     * @return ?array<string, mixed>
+     */
+    private static function resourceList(array $type): ?array
+    {
+        if ($type['kind'] !== 'union') {
+            return in_array($type['kind'], ['array', 'record'], true) && $type['of']['kind'] === 'resource' ? $type : null;
+        }
+
+        $members = array_map(
+            self::resourceList(...),
+            array_values(array_filter($type['of'], static fn (array $member): bool => $member['kind'] !== 'emptyRelation')),
+        );
+
+        return match (true) {
+            in_array(null, $members, true) => null,
+            count($members) === 1 => $members[0],
+            default => ['kind' => 'union', 'of' => $members],
+        };
     }
 
     /**
