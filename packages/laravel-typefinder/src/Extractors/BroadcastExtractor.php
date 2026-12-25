@@ -8,6 +8,7 @@ use BackedEnum;
 use Closure;
 use DateTimeInterface;
 use Illuminate\Broadcasting\Channel;
+use Illuminate\Broadcasting\EncryptedPrivateChannel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PresenceChannel;
 use Illuminate\Broadcasting\PrivateChannel;
@@ -215,9 +216,9 @@ class BroadcastExtractor
 
         $channels = [];
         foreach ($declared as $name => $type) {
-            if (! in_array($type, ['public', 'private', 'presence'], true)) {
+            if (! in_array($type, ['public', 'private', 'encrypted', 'presence'], true)) {
                 throw new RuntimeException(sprintf(
-                    "#[TypefinderBroadcast] on %s: channel '%s' has type '%s'; use 'public', 'private' or 'presence'.",
+                    "#[TypefinderBroadcast] on %s: channel '%s' has type '%s'; use 'public', 'private', 'encrypted' or 'presence'.",
                     $eventClass,
                     $name,
                     $type,
@@ -406,6 +407,8 @@ class BroadcastExtractor
             $type = match (true) {
                 $channel instanceof PresenceChannel => 'presence',
                 $channel instanceof PrivateChannel => 'private',
+                // Extends Channel, not PrivateChannel (#349).
+                $channel instanceof EncryptedPrivateChannel => 'encrypted',
                 $channel instanceof Channel => 'public',
                 default => 'public',
             };
@@ -414,6 +417,7 @@ class BroadcastExtractor
             // visibility. We track visibility separately, so strip the prefix.
             $name = match ($type) {
                 'private' => str_starts_with($rawName, 'private-') ? substr($rawName, 8) : $rawName,
+                'encrypted' => str_starts_with($rawName, 'private-encrypted-') ? substr($rawName, 18) : $rawName,
                 'presence' => str_starts_with($rawName, 'presence-') ? substr($rawName, 9) : $rawName,
                 default => $rawName,
             };
