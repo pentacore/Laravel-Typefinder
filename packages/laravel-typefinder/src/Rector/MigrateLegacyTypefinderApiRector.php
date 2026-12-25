@@ -43,6 +43,9 @@ use Symplify\RuleDocGenerator\ValueObject\RuleDefinition;
  * attribute argument can hold); otherwise it is left for you. The removed
  * trait and interface are dropped either way: they no longer exist, so a
  * class that names them does not load.
+ *
+ * `typeOverrides()` and `typeDefinition()` are names other code uses too, so
+ * they only move in a class that names the trait or interface itself (#346).
  */
 final class MigrateLegacyTypefinderApiRector extends AbstractRector
 {
@@ -93,12 +96,22 @@ final class MigrateLegacyTypefinderApiRector extends AbstractRector
     /** @param  Class_  $node */
     public function refactor(Node $node): ?Node
     {
+        $hasOverrides = array_any($node->getTraitUses(), fn (TraitUse $use): bool => array_any($use->traits, fn (Node\Name $trait): bool => $this->isName($trait, self::OVERRIDES_TRAIT)));
+        $hasDefinition = array_any($node->implements, fn (Node\Name $interface): bool => $this->isName($interface, self::TYPE_DEFINITION));
+
         $changed = $this->dropLegacyReferences($node);
 
-        $changed = $this->migrate($node, ['typeOverrides' => null], TypefinderOverrides::class) || $changed;
+        if ($hasOverrides) {
+            $changed = $this->migrate($node, ['typeOverrides' => null], TypefinderOverrides::class) || $changed;
+        }
+
         $changed = $this->migrate($node, self::WRITE_SHAPE_METHODS, TypefinderWriteShape::class) || $changed;
 
-        return $this->migrate($node, ['typeDefinition' => null], TypefinderCast::class) || $changed ? $node : null;
+        if ($hasDefinition) {
+            $changed = $this->migrate($node, ['typeDefinition' => null], TypefinderCast::class) || $changed;
+        }
+
+        return $changed ? $node : null;
     }
 
     private function dropLegacyReferences(Class_ $class): bool

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use Illuminate\Support\Facades\File;
+use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
 use Pentacore\Typefinder\Services\Generator;
 use Symfony\Component\Finder\Finder;
 use Tests\TestCase;
@@ -121,7 +122,7 @@ final class IncrementalParityTest extends TestCase
         $generator->generateFull();
 
         // Left behind by a relation that has since been removed.
-        File::put($this->output.'/models/OldLinkPivot.d.ts', "export type OldLinkPivot = {\n};\n");
+        File::put($this->output.'/models/OldLinkPivot.d.ts', TypeScriptRenderer::FILE_HEADER."export type OldLinkPivot = {\n};\n");
         $generator->generatePaths([workbench_path('app/Models/User.php')]);
 
         $this->assertFileDoesNotExist($this->output.'/models/OldLinkPivot.d.ts');

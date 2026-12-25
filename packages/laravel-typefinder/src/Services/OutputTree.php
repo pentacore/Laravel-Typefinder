@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Pentacore\Typefinder\Services;
 
 use Illuminate\Support\Facades\File;
+use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
 
 /**
  * The generated files under the output path. Writes only what differs from
  * disk and records which paths a run changed: written and removed alike.
+ * Removes only files that carry the generated header, so a file someone put
+ * there by hand stays (#307).
  */
 final class OutputTree
 {
@@ -19,6 +22,16 @@ final class OutputTree
     private array $removed = [];
 
     public function __construct(private readonly string $root) {}
+
+    /**
+     * Whether a file is one Typefinder wrote, by its header.
+     */
+    public static function isGenerated(string $path): bool
+    {
+        $start = @file_get_contents($path, length: 1024);
+
+        return $start !== false && str_contains($start, TypeScriptRenderer::GENERATED_MARKER);
+    }
 
     public function write(string $relativePath, string $content): void
     {
@@ -33,12 +46,12 @@ final class OutputTree
     }
 
     /**
-     * Remove a generated file, if it is there.
+     * Remove a generated file, if it is there. Any other file is kept.
      */
     public function remove(string $relativePath): void
     {
         $path = $this->root.'/'.$relativePath;
-        if (! is_file($path)) {
+        if (! is_file($path) || ! self::isGenerated($path)) {
             return;
         }
 
@@ -48,7 +61,7 @@ final class OutputTree
     }
 
     /**
-     * Delete every file in a directory of the tree except the named ones.
+     * Delete every generated file in a directory of the tree except the named ones.
      *
      * @param  list<string>  $keep  file names
      */
@@ -69,7 +82,8 @@ final class OutputTree
     }
 
     /**
-     * Remove a directory of the tree and the files in it.
+     * Remove the generated files in a directory of the tree, and the
+     * directory when that leaves it empty.
      */
     public function removeDirectory(string $directory): void
     {

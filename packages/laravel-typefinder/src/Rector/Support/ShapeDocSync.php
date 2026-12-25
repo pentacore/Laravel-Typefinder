@@ -224,7 +224,7 @@ final readonly class ShapeDocSync
         $firstStart = DocTokens::startOf($items[0]);
         $separator = count($items) > 1
             ? $this->separator($tokens->between(DocTokens::endOf($items[0]) + 1, DocTokens::startOf($items[1]) - 1))
-            : $this->separatorAfterBrace($tokens->between($start + 1, $firstStart - 1));
+            : $this->separatorBeforeItem($tokens->between($start + 1, $firstStart - 1));
         $insert = DocTokens::endOf($last) + 1;
 
         return $tokens->apply([['start' => $insert, 'end' => $insert - 1, 'text' => $separator.implode($separator, $added)]]);
@@ -303,10 +303,17 @@ final readonly class ShapeDocSync
         return str_contains($between, ',') ? $between : ', ';
     }
 
-    /** The separator for a shape with one item: multi-line when the item starts on a new line. */
-    private function separatorAfterBrace(string $afterBrace): string
+    /**
+     * The separator for a shape with one item: multi-line, with the item's
+     * indentation, when the item starts on a new line.
+     *
+     * @param  string  $beforeItem  the text from the brace up to the item
+     */
+    private function separatorBeforeItem(string $beforeItem): string
     {
-        return str_contains($afterBrace, "\n") ? ','.$afterBrace : ', ';
+        $newline = strrpos($beforeItem, "\n");
+
+        return $newline === false ? ', ' : ','.substr($beforeItem, $newline);
     }
 
     private function keyText(string $key): string

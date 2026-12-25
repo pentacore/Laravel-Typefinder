@@ -137,7 +137,7 @@ Creating, editing or deleting a migration triggers a full regeneration. The sche
 
 **Vue:** Vue's SFC compiler caches the types it resolves for `defineProps<PageProps['Users/Show']>()`, and the generated files are not in Vite's module graph, so nothing would tell it they changed: new props would compile to no props until the dev server restarts. When the project has `vue` installed, the plugin clears that cache for every file a regeneration changed, invalidates the `.vue` modules already compiled and reloads the page. Without Vue this does nothing.
 
-Warnings and per-file failures of every regeneration, the initial one included, are written to stderr. A regeneration that gets no answer within `regenTimeoutMs` is reported as failed and the next one is sent.
+Warnings and per-file failures of every regeneration, the initial one included, are written to stderr. When the initial regeneration fails altogether (a PHP syntax error, no database connection), the error is logged and the dev server starts anyway; the next change regenerates again. When the watcher process itself fails to start, the dev server stops with what the process wrote to stderr. A regeneration that gets no answer within `regenTimeoutMs` is reported as failed and the next one is sent.
 
 **Production (`vite build`):** No watcher. The plugin runs `typefinder:generate --json` once in `buildStart`, prints its warnings, and fails the build on non-zero exit with the generator's error. Set `buildCommand: false`, or the `TYPEFINDER_SKIP_BUILD` environment variable, to skip generation entirely.
 

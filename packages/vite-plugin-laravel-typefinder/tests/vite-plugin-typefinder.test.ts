@@ -145,6 +145,23 @@ describe('typefinder vite plugin – serve mode', () => {
         expect(stderrSpy).toHaveBeenCalledWith(expect.stringContaining('initial regen'));
     });
 
+    it('starts the dev server when the initial regen fails, and regenerates on the next edit', async () => {
+        vi.useFakeTimers();
+        (fakeWatcher.regen as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('syntax error in A.php'));
+
+        const plugin = hooks(typefinder());
+        plugin.configResolved(resolvedConfig());
+        await plugin.configureServer(fakeServer());
+        await expect(plugin.buildStart()).resolves.toBeUndefined();
+        expect(stderrSpy).toHaveBeenCalledWith(expect.stringContaining('initial regen failed: syntax error in A.php'));
+
+        fileEvent('/app/Models/A.php');
+        await vi.advanceTimersByTimeAsync(200);
+        expect(fakeWatcher.regen).toHaveBeenLastCalledWith(['/app/Models/A.php']);
+
+        vi.useRealTimers();
+    });
+
     it('does not log when initial regen has no changes', async () => {
         (fakeWatcher.regen as ReturnType<typeof vi.fn>).mockResolvedValue({
             ...REGEN_RESPONSE,

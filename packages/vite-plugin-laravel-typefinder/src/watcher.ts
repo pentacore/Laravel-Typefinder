@@ -13,6 +13,9 @@ export interface WatcherSpawnOptions {
     spawnFn?: (cmd: string, args: string[], opts: { cwd: string; shell: boolean }) => ChildProcess;
 }
 
+/** How long to wait for the rest of stderr once a process that failed to start has exited. */
+const STDERR_DRAIN_MS = 250;
+
 export class Watcher extends EventEmitter {
     readonly handshake: Handshake;
     private readonly child: ChildProcess;
@@ -86,6 +89,19 @@ export class Watcher extends EventEmitter {
 
         return new Promise<Watcher>((resolve, reject) => {
             let buffer = '';
+            // Held back until the start succeeds or fails: a failure is
+            // reported with what the process said about it (#362).
+            let stderr = '';
+
+            const onStderr = (chunk: Buffer | string) => {
+                stderr += String(chunk);
+            };
+
+            const fail = (message: string) => {
+                child.stderr?.off('data', onStderr);
+                const output = stderr.trim();
+                reject(new Error(output === '' ? message : `${message}:\n${output}`));
+            };
 
             const onData = (chunk: Buffer | string) => {
                 buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
@@ -108,30 +124,43 @@ export class Watcher extends EventEmitter {
                         opts.killTimeoutMs ?? 2_000,
                         opts.regenTimeoutMs ?? 120_000,
                     );
+                    child.stderr?.off('data', onStderr);
+                    if (stderr.trim() !== '') {
+                        process.stderr.write(`[typefinder] ${stderr.trimEnd()}\n`);
+                    }
                     if (buffer.length > 0) {
                         watcher.onStdout(buffer);
                     }
                     resolve(watcher);
                 } catch (error) {
                     child.kill('SIGTERM');
-                    reject(new Error(`malformed handshake: ${(error as Error).message}`));
+                    fail(`malformed handshake: ${(error as Error).message}`);
                 }
             };
 
             const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
                 clearTimeout(timer);
                 child.stdout?.off('data', onData);
-                reject(new Error(`watcher exited before handshake (code=${code}, signal=${signal})`));
+                // `exit` can come before the last of stderr; `close` comes after
+                // it, but not while another process still holds the pipe.
+                const report = () => {
+                    clearTimeout(drain);
+                    child.off('close', report);
+                    fail(`watcher exited before handshake (code=${code}, signal=${signal})`);
+                };
+                const drain = setTimeout(report, STDERR_DRAIN_MS);
+                child.once('close', report);
             };
 
             const timer = setTimeout(() => {
                 child.stdout?.off('data', onData);
                 child.off('exit', onExit);
                 child.kill('SIGTERM');
-                reject(new Error(`watcher startup timeout after ${opts.startupTimeoutMs}ms`));
+                fail(`watcher startup timeout after ${opts.startupTimeoutMs}ms`);
             }, opts.startupTimeoutMs);
 
             child.stdout?.on('data', onData);
+            child.stderr?.on('data', onStderr);
             child.on('exit', onExit);
         });
     }

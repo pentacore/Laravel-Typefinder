@@ -171,6 +171,7 @@ final class RegenWorker
             } else {
                 new Process(['kill', '-9', (string) $pid])->run();
             }
+
             pcntl_waitpid($pid, $status);
 
             return $this->timedOut($id);
