@@ -86,24 +86,85 @@ final class InertiaSharedProps
     public static function shape(string $directory, ?callable $onWarn = null, ?GeneratedClasses $generatedClasses = null): array
     {
         $mapper = new PhpDocTypeMapper($generatedClasses ?? new GeneratedClasses, $onWarn);
-        /** @var array<string, array{name: string, type: array<string, mixed>, optional: bool}> $fields */
-        $fields = ['errors' => self::ERRORS];
+        $documented = [];
+        $sets = [];
 
-        foreach (array_merge(...self::middleware($directory)) as ['class' => $class, 'source' => $source, 'method' => $method, 'returns' => $returns]) {
-            $documented = self::documented($class, $source, $method, $mapper);
+        foreach (self::middleware($directory) as $methods) {
+            $fields = ['errors' => self::ERRORS];
 
-            foreach (self::codeKeys($returns) as $key => $optional) {
-                $key = (string) $key;
-                $fields[$key] = ['name' => $key, 'type' => $documented[$key]['type'] ?? ($fields[$key]['type'] ?? self::nestedType($documented, $key) ?? self::UNKNOWN), 'optional' => ($fields[$key]['optional'] ?? true) && ($optional || ($documented[$key]['optional'] ?? false))];
+            foreach ($methods as ['class' => $class, 'source' => $source, 'method' => $method, 'returns' => $returns]) {
+                // Once per method, as the middlewares that extend a class all run its.
+                $doc = $documented[$class.'::'.$method->name] ??= self::documented($class, $source, $method, $mapper);
+                $fields = self::withReturned($fields, $returns, $doc);
             }
 
-            foreach ($documented as $key => $field) {
-                // A key of a parent class, which may have no doc there.
-                $fields[$key] = ['type' => ($fields[$key]['type'] ?? self::UNKNOWN) === self::UNKNOWN ? $field['type'] : $fields[$key]['type']] + ($fields[$key] ?? $field);
-            }
+            $sets[] = $fields;
         }
 
-        return ['kind' => 'object', 'fields' => DottedProps::nest(array_values($fields)), 'open' => false];
+        return ['kind' => 'object', 'fields' => DottedProps::nest(array_values(self::merged($sets))), 'open' => false];
+    }
+
+    /**
+     * $fields with the keys one method returns or documents.
+     *
+     * @param  array<string, array{name: string, type: array<string, mixed>, optional: bool}>  $fields
+     * @param  list<ReturnedArray>  $returns
+     * @param  array<string, array{name: string, type: array<string, mixed>, optional: bool}>  $documented
+     * @return array<string, array{name: string, type: array<string, mixed>, optional: bool}>
+     */
+    private static function withReturned(array $fields, array $returns, array $documented): array
+    {
+        foreach (self::codeKeys($returns) as $key => $optional) {
+            $key = (string) $key;
+            $fields[$key] = [
+                'name' => $key,
+                'type' => $documented[$key]['type'] ?? $fields[$key]['type'] ?? self::nestedType($documented, $key) ?? self::UNKNOWN,
+                'optional' => ($fields[$key]['optional'] ?? true) && ($optional || ($documented[$key]['optional'] ?? false)),
+            ];
+        }
+
+        foreach ($documented as $key => $field) {
+            // A key of a parent class, which may have no doc there.
+            $fields[$key] = ['type' => ($fields[$key]['type'] ?? self::UNKNOWN) === self::UNKNOWN ? $field['type'] : $fields[$key]['type']] + ($fields[$key] ?? $field);
+        }
+
+        return $fields;
+    }
+
+    /**
+     * The props of every middleware as one set. A page gets those of the one
+     * middleware its route has, so a key that another lacks is optional (#359).
+     *
+     * @param  list<array<string, array{name: string, type: array<string, mixed>, optional: bool}>>  $sets
+     * @return array<string, array{name: string, type: array<string, mixed>, optional: bool}>
+     */
+    private static function merged(array $sets): array
+    {
+        $merged = ['errors' => self::ERRORS];
+
+        foreach (array_keys(array_merge(...$sets)) as $key) {
+            $key = (string) $key;
+            $fields = array_column($sets, $key);
+            $types = [];
+
+            foreach ($fields as $field) {
+                if ($field['type'] !== self::UNKNOWN && ! in_array($field['type'], $types, true)) {
+                    $types[] = $field['type'];
+                }
+            }
+
+            $merged[$key] = [
+                'name' => $key,
+                'type' => match (count($types)) {
+                    0 => self::UNKNOWN,
+                    1 => $types[0],
+                    default => ['kind' => 'union', 'of' => $types],
+                },
+                'optional' => count($fields) < count($sets) || array_any($fields, static fn (array $field): bool => $field['optional']),
+            ];
+        }
+
+        return $merged;
     }
 
     /**

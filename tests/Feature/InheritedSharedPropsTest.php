@@ -29,7 +29,7 @@ final class InheritedSharedPropsTest extends ScratchAppTestCase
         $this->middleware('Web', '\Inertia\Middleware', "['name' => 'app', 'user' => 1]");
         $this->middleware('Child', 'Web', "[...parent::share(\$request), 'cart' => 2]");
 
-        $this->assertStringContainsString("  errors: Record<string, string>;\n  name: unknown;\n  user: unknown;\n  cart: unknown;\n};", $this->shared());
+        $this->assertStringContainsString("  errors: Record<string, string>;\n  name: unknown;\n  user: unknown;\n  cart?: unknown;\n};", $this->shared());
     }
 
     /** #358: the parent is found by Composer, not loaded, as Inertia need not be installed. */
