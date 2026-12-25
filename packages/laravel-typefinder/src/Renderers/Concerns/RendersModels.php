@@ -226,7 +226,7 @@ trait RendersModels
 
         $eligible = array_values(array_filter(
             $model['assignable_columns'] ?? [],
-            fn (array $c): bool => empty($c['is_server_filled']) && ! in_array($c['name'], $immutable, true),
+            fn (array $c): bool => empty($c['is_server_filled']) && empty($c['is_primary']) && ! in_array($c['name'], $immutable, true),
         ));
 
         foreach ($eligible as $column) {
