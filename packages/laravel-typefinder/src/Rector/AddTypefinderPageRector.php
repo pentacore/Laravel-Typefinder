@@ -94,7 +94,8 @@ final class AddTypefinderPageRector extends AbstractRector
             }
 
             foreach ($this->pages($method) as $component => $renders) {
-                $attribute = $this->attribute($component, $renders);
+                // PHP turns a numeric key (`404`) into an int.
+                $attribute = $this->attribute((string) $component, $renders);
 
                 if ($attribute instanceof Attribute) {
                     $method->attrGroups[] = new AttributeGroup([$attribute]);
@@ -109,7 +110,7 @@ final class AddTypefinderPageRector extends AbstractRector
     /**
      * The props of each returned render, by component, in source order.
      *
-     * @return array<string, list<ReturnedArray>>
+     * @return array<array-key, non-empty-list<ReturnedArray>>
      */
     private function pages(ClassMethod $method): array
     {
