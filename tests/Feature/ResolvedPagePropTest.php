@@ -56,6 +56,17 @@ final class ResolvedPagePropTest extends TestCase
         );
     }
 
+    public function test_a_prop_resolved_in_a_helper_is_declared_with_resolved(): void
+    {
+        $page = $this->pages['Resolved/Helper'];
+
+        $this->assertSame(['post'], $page['resolved']);
+        $this->assertStringContainsString(
+            "'Resolved/Helper': { post: PostResource; editor?: WrappedResource<UserResource>|null };",
+            $this->render([$page]),
+        );
+    }
+
     public function test_merged_actions_keep_a_prop_they_all_resolve_unwrapped(): void
     {
         $show = $this->pages['Resolved/Show'];

@@ -496,7 +496,7 @@ Inertia sends a `JsonResource` prop the way the resource's response serialises i
 - `JsonResource::withoutWrapping()` in a service provider, or `public static $wrap = null` on the resource: `post: PostResource`.
 - Another key (`JsonResource::wrap('item')` or `public static $wrap = 'item'`): `post: { item: PostResource }`.
 - A resource whose shape always has the wrapper key itself is not wrapped again, as in Laravel (unless wrapping is forced).
-- A prop the action passes as the resource's array, `'post' => PostResource::make($post)->resolve()`, has no wrapper: `post: PostResource`. This is read from the action's own `Inertia::render()` / `inertia()` call, and the value may also be `null`, a ternary, `??` or `match` of such calls, or a closure returning one (in `Inertia::optional()`, `defer()` and so on). Every render of the page in that action must pass the prop this way; a prop resolved in a helper or a base controller is still typed wrapped.
+- A prop the action passes as the resource's array, `'post' => PostResource::make($post)->resolve()`, has no wrapper: `post: PostResource`. This is read from the action's own `Inertia::render()` / `inertia()` call, and the value may also be `null`, a ternary, `??` or `match` of such calls, or a closure returning one (in `Inertia::optional()`, `defer()` and so on). Every render of the page in that action must pass the prop this way. A prop resolved elsewhere (a helper or a base controller builds the props) is not seen: list it in `resolved`, `#[TypefinderPage('posts/Show', props: ['post' => PostResource::class], resolved: ['post'])]`, for the same type.
 
 A resource in a list or generic (`PostResource::class.'[]'`) is left as written, as what the page gets depends on what the action passes: `PostResource::collection($posts)` is one wrapped list. Declare that prop with a helper, for example `'posts' => 'WrappedResourceCollection<'.PostResource::class.'>'` or `PaginatedResourceCollection<…>` for a paginator.
 
@@ -631,7 +631,7 @@ All attributes live under `Pentacore\Typefinder\Attributes\`.
 | `#[TypefinderOverrides(['col' => 'T'])]` | model, form request | Override or add fields. Highest priority in type resolution. |
 | `#[TypefinderWriteShape(serverFilled, respectMassAssignment, immutableOnUpdate)]` | model | Tune the Create/Update companions. |
 | `#[TypefinderResource(shape / model / omit / extend)]` | `JsonResource` subclass | Declare a resource's TS shape or model extension. Takes precedence over a PHPDoc `@return array{…}` on `toArray()` and the name convention. |
-| `#[TypefinderPage(component, props, optional)]` | controller action method | Map the method to an Inertia page component. Repeatable. |
+| `#[TypefinderPage(component, props, optional, resolved)]` | controller action method | Map the method to an Inertia page component. Repeatable. |
 | `#[TypefinderBroadcast(payload, as, channel, channelType, channels)]` | broadcast event class | Override reflection for events with dynamic `broadcastOn()`/`broadcastWith()`. |
 | `#[TypefinderCast('T')]` | custom cast class | Declare the TS shape for a cast you own. |
 
