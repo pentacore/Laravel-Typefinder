@@ -1008,7 +1008,9 @@ class ModelExtractor
         $connection = $relation->getRelated()->getConnection();
         $driver = $connection->getDriverName();
 
-        $schemaColumns = array_column($connection->getSchemaBuilder()->getColumns($pivot['table']), null, 'name');
+        $schemaBuilder = $connection->getSchemaBuilder();
+        $schemaColumns = array_column($schemaBuilder->getColumns($pivot['table']), null, 'name');
+        $enumTypes = $this->enumTypes($schemaBuilder, $driver);
         $casts = isset($pivot['using']) ? new $pivot['using']()->getCasts() : [];
 
         $names = [$pivot['foreignKey'], $pivot['relatedKey']];
@@ -1025,7 +1027,16 @@ class ModelExtractor
 
             $type = isset($casts[$name]) ? $this->castTypeResolver->resolveOrNull($casts[$name]) : null;
             if ($type === null && $schemaColumn !== null) {
-                $type = $this->columnTypeResolver->resolve($schemaColumn['type_name'], false, $driver);
+                $type = $this->columnTypeResolver->resolve($schemaColumn['type_name'], false, $driver, $enumTypes);
+                if (! $this->columnTypeResolver->recognises($schemaColumn['type_name'], $driver, $enumTypes)) {
+                    $this->warn(sprintf(
+                        "%s.%s: column type '%s' not recognised — emitted as `unknown` in the pivot type of %s. Cast it on a pivot class (`using()`), or open an issue if this is a common DB type.",
+                        $pivot['table'],
+                        $name,
+                        $schemaColumn['type_name'],
+                        $relation->getParent()::class,
+                    ));
+                }
             }
 
             $columns[] = [
