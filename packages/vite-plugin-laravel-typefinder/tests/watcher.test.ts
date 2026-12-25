@@ -91,6 +91,34 @@ describe('Watcher.spawn', () => {
 
         await expect(promise).rejects.toThrow('watcher exited before handshake');
     });
+
+    it('says why the process failed to start', async () => {
+        const promise = Watcher.spawn({
+            command: `node -e "console.error('SQLSTATE: connection refused'); process.exit(1)"`,
+            cwd: process.cwd(),
+            startupTimeoutMs: 5_000,
+        });
+
+        await expect(promise).rejects.toThrow(/exited before handshake \(code=1[^]*SQLSTATE: connection refused/);
+    });
+
+    it('passes on what the process wrote to stderr before a successful handshake', async () => {
+        const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+        const child = fakeChild();
+        const promise = Watcher.spawn({
+            command: 'php artisan typefinder:watch',
+            cwd: '/tmp',
+            startupTimeoutMs: 5_000,
+            spawnFn: () => child as unknown as ChildProcess,
+        });
+        child.stderr.write('booting slowly\n');
+        await new Promise((resolve) => setImmediate(resolve));
+        child.stdout.write(JSON.stringify(HANDSHAKE) + '\n');
+        await promise;
+
+        expect(stderr.mock.calls.filter(([text]) => String(text).includes('booting slowly'))).toHaveLength(1);
+        stderr.mockRestore();
+    });
 });
 
 describe('Watcher.regen', () => {
