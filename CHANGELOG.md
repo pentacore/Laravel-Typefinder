@@ -1,3 +1,10 @@
+## [8.9.3](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.2...v8.9.3) (2026-12-25)
+
+### Bug Fixes
+
+* keep fillable attributes that are no column in the write types, or warn ([#302](https://github.com/pentacore/Laravel-Typefinder/issues/302)) ([f322c3a](https://github.com/pentacore/Laravel-Typefinder/commit/f322c3a70f52fa5af34cdcade7550ab8c36369bf))
+* type an override naming a class with no generated type as unknown, with a warning ([#300](https://github.com/pentacore/Laravel-Typefinder/issues/300)) ([0a0bee0](https://github.com/pentacore/Laravel-Typefinder/commit/0a0bee07f2fa89216c5222ea0d95741f15505df7))
+
 ## [8.9.2](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.1...v8.9.2) (2026-12-25)
 
 ### Bug Fixes
