@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Pentacore\Typefinder\Rector;
 
+use Pentacore\Typefinder\Analysis\InertiaSharedProps;
+use Pentacore\Typefinder\Analysis\KeyDriftDetector;
 use Pentacore\Typefinder\Analysis\ReturnedArray;
 use Pentacore\Typefinder\Analysis\ReturnedArrayReader;
 use Pentacore\Typefinder\Rector\Support\ShapeDocSync;
@@ -19,9 +21,10 @@ use Symplify\RuleDocGenerator\ValueObject\CodeSample\CodeSample;
 use Symplify\RuleDocGenerator\ValueObject\RuleDefinition;
 
 /**
- * Documents the props an Inertia middleware's `share()` returns, which
+ * Documents the props an Inertia middleware's `share()` and `shareOnce()`
+ * return, also when it extends another middleware of the app (#413), which
  * `SharedPageProps` types as `unknown` until a doc declares them. With no
- * shape on `share()` it adds a `@typefinder-return array{…}` of every
+ * shape on the method it adds a `@typefinder-return array{…}` of every
  * literal key (a Typefinder-only tag, so PHPStan does not check it against
  * `parent::share()`); with one it adds the keys the shape lacks and makes
  * conditional ones optional. Keys from `parent::share()` are never removed.
@@ -33,7 +36,7 @@ final class SyncSharedPropsShapeRector extends AbstractRector
 
     public function getRuleDefinition(): RuleDefinition
     {
-        return new RuleDefinition('Document the shared props returned by the share() method of an Inertia middleware', [
+        return new RuleDefinition('Document the shared props returned by the share() and shareOnce() methods of an Inertia middleware', [
             new CodeSample(
                 <<<'CODE_SAMPLE'
                     public function share(Request $request): array
@@ -66,17 +69,25 @@ final class SyncSharedPropsShapeRector extends AbstractRector
     /** @param  Class_  $node */
     public function refactor(Node $node): ?Node
     {
-        if (! $node->extends instanceof Name || ! ReturnedArrayReader::refersTo($node->extends, self::MIDDLEWARE)) {
+        if (! $node->extends instanceof Name
+            || ! ReturnedArrayReader::refersTo($node->extends, self::MIDDLEWARE) && ! InertiaSharedProps::isMiddleware($node->extends->toString())) {
             return null;
         }
 
-        $method = $node->getMethod('share');
+        $changed = false;
 
-        if (! $method instanceof ClassMethod) {
-            return null;
+        foreach (InertiaSharedProps::METHODS as $name) {
+            $method = $node->getMethod($name);
+            $changed = ($method instanceof ClassMethod && $this->syncDoc($method)) || $changed;
         }
 
-        $returns = new ReturnedArrayReader()->returns($method);
+        return $changed ? $node : null;
+    }
+
+    /** Whether the doc of the method was changed. */
+    private function syncDoc(ClassMethod $method): bool
+    {
+        $returns = new ReturnedArrayReader(KeyDriftDetector::INERTIA_WRAPPERS)->returns($method);
         $sync = new ShapeDocSync(new ValueTypeGuesser($this->getType(...)));
         $doc = $method->getDocComment();
         $synced = $doc instanceof Doc && $this->hasShape($doc->getText())
@@ -84,13 +95,13 @@ final class SyncSharedPropsShapeRector extends AbstractRector
             : $this->withNewShape($doc?->getText(), $sync, $returns);
 
         if ($synced === null) {
-            return null;
+            return false;
         }
 
         $method->setDocComment(new Doc($synced, $doc?->getStartLine() ?? -1, $doc?->getStartFilePos() ?? -1, $doc?->getStartTokenPos() ?? -1));
         $method->setAttribute(AttributeKey::PHP_DOC_INFO, null);
 
-        return $node;
+        return true;
     }
 
     private function hasShape(string $doc): bool
