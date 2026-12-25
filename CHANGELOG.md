@@ -1,3 +1,15 @@
+## [8.9.4](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.3...v8.9.4) (2026-12-25)
+
+### Bug Fixes
+
+* add keys to a multi-line shape with one key without a stray brace ([#343](https://github.com/pentacore/Laravel-Typefinder/issues/343)) ([205170e](https://github.com/pentacore/Laravel-Typefinder/commit/205170e0d92803fe0684030da4c1246607596fbf))
+* keep node:module external so the published plugin refreshes Vue's type cache ([#306](https://github.com/pentacore/Laravel-Typefinder/issues/306)) ([24bde7a](https://github.com/pentacore/Laravel-Typefinder/commit/24bde7a9612bfaa59be4280c1433aefbd97a2cff))
+* migrate legacy methods only in classes that use the legacy trait or interface ([#346](https://github.com/pentacore/Laravel-Typefinder/issues/346)) ([b84c4cc](https://github.com/pentacore/Laravel-Typefinder/commit/b84c4ccb757f31ccc5c11b884b4bced77991bf50))
+* name the file a syntax error is in ([#360](https://github.com/pentacore/Laravel-Typefinder/issues/360)) ([9e11d3f](https://github.com/pentacore/Laravel-Typefinder/commit/9e11d3f0b29ac296668bbd504f358089ee117d69))
+* never delete files typefinder did not generate ([#307](https://github.com/pentacore/Laravel-Typefinder/issues/307)) ([e332fba](https://github.com/pentacore/Laravel-Typefinder/commit/e332fba21562dafb99a231698c610af2d15e1cad))
+* report what the watcher wrote to stderr when it fails to start ([#362](https://github.com/pentacore/Laravel-Typefinder/issues/362)) ([b6934ed](https://github.com/pentacore/Laravel-Typefinder/commit/b6934edf2667504615f3a7e7b0cad84558b49d29))
+* start the dev server when the initial regeneration fails ([#361](https://github.com/pentacore/Laravel-Typefinder/issues/361)) ([b69a21b](https://github.com/pentacore/Laravel-Typefinder/commit/b69a21bc181938bb71bddf42b9e3a5e0b1bf1ba5))
+
 ## [8.9.3](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.2...v8.9.3) (2026-12-25)
 
 ### Bug Fixes
