@@ -23,6 +23,7 @@ use Pentacore\Typefinder\Support\Categories;
 use Pentacore\Typefinder\Support\ClassDiscovery;
 use Pentacore\Typefinder\Support\ClassNameResolver;
 use Pentacore\Typefinder\Support\GeneratedClasses;
+use Pentacore\Typefinder\Support\ParsedSource;
 use Pentacore\Typefinder\Support\ThrowableMessage;
 use Pentacore\Typefinder\TypefinderRegistry;
 use ReflectionClass;
@@ -97,8 +98,8 @@ final class FileExtractor
 
     /**
      * The other files what {@see self::extract()} read from the file depends
-     * on: its parent classes and traits, and for a model the cast classes it
-     * declares. A change to one of them makes the file's entry stale.
+     * on: its parent classes and traits, for a model the cast classes it
+     * declares, and for a request the enums whose values its rules may read. A change to one of them makes the file's entry stale.
      *
      * @return list<string> real paths
      */
@@ -120,6 +121,17 @@ final class FileExtractor
                         $castFile = new ReflectionClass($castClass)->getFileName();
                         if ($castFile !== false && is_file($castFile)) {
                             $files = [...$files, (string) realpath($castFile), ...ClassDiscovery::dependencies($castClass)];
+                        }
+                    }
+                }
+            }
+
+            if ($category === 'requests') {
+                foreach ([$file, ...$files] as $source) {
+                    // `Rule::in(array_column(Status::cases(), 'value'))` puts the values in the entry (#326).
+                    foreach ($this->isVendor($source) ? [] : ParsedSource::forFile($source)->referenced ?? [] as $referenced) {
+                        if (enum_exists($referenced)) {
+                            $files[] = (string) realpath((string) new ReflectionClass($referenced)->getFileName());
                         }
                     }
                 }

@@ -7,6 +7,8 @@ namespace Pentacore\Typefinder\Support;
 use PhpParser\Error;
 use PhpParser\NameContext;
 use PhpParser\Node;
+use PhpParser\Node\Expr\ClassConstFetch;
+use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\Class_;
@@ -30,8 +32,13 @@ final class ParsedSource
 
     /**
      * @param  array<string, array{context: NameContext, doc: ?string, parent: ?string, methods: array<string, ClassMethod>}>  $classes
+     * @param  list<string>  $referenced
      */
-    private function __construct(private readonly array $classes) {}
+    private function __construct(
+        private readonly array $classes,
+        /** The classes the file calls statically or reads a constant or case of. */
+        public readonly array $referenced,
+    ) {}
 
     /**
      * Null when the file is unreadable or does not parse. Cached per path and
@@ -132,8 +139,15 @@ final class ParsedSource
 
             public function __construct(private readonly NameResolver $nameResolver) {}
 
+            /** @var array<string, true> */
+            public array $referenced = [];
+
             public function enterNode(Node $node): null
             {
+                if (($node instanceof StaticCall || $node instanceof ClassConstFetch) && $node->class instanceof Name && ! $node->class->isSpecialClassName()) {
+                    $this->referenced[$node->class->toString()] = true;
+                }
+
                 if (! $node instanceof ClassLike || ! $node->name instanceof Identifier) {
                     return null;
                 }
@@ -160,6 +174,6 @@ final class ParsedSource
         $traverser = new NodeTraverser($nameResolver, $collector);
         $traverser->traverse($ast);
 
-        return new self($collector->classes);
+        return new self($collector->classes, array_keys($collector->referenced));
     }
 }
