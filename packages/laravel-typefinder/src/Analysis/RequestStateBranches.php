@@ -4,10 +4,19 @@ declare(strict_types=1);
 
 namespace Pentacore\Typefinder\Analysis;
 
+use Illuminate\Contracts\Validation\InvokableRule;
+use Illuminate\Contracts\Validation\ParameterizedRule;
+use Illuminate\Contracts\Validation\Rule;
+use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\AnyOf;
+use Illuminate\Validation\Rules\Enum;
+use Illuminate\Validation\Rules\In;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Assign;
+use PhpParser\Node\Expr\BinaryOp\Concat;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\Match_;
 use PhpParser\Node\Expr\MethodCall;
@@ -19,8 +28,11 @@ use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
+use PhpParser\Node\InterpolatedStringPart;
 use PhpParser\Node\Name;
 use PhpParser\Node\Param;
+use PhpParser\Node\Scalar\InterpolatedString;
+use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\ElseIf_;
 use PhpParser\Node\Stmt\Expression;
@@ -36,13 +48,16 @@ use ReflectionClass;
  * Typefinder calls `rules()` with no route, user or input, so such a
  * `rules()` is typed from one branch only.
  *
- * A branch that only configures a rule object is left out (#277): one in
- * the arguments of `Rule::unique()` / `Rule::exists()`, `new Unique()` /
- * `new Exists()`, or a method chained on a rule built by a static call or
- * `new` (`->where()`, `->ignore()`, `->min()`). Such arguments cannot change
- * the keys or the type, except `->only()` / `->except()`, which narrow an
- * enum rule. The same goes for a value that is only passed on to such a call,
- * by a local variable or by a helper method it is an argument of (#420).
+ * A branch that only configures a rule is left out (#277): one in the
+ * arguments of `Rule::unique()` / `Rule::exists()`, `new Unique()` /
+ * `new Exists()`, a custom rule (`new FreeEmail()`, #423), or a method
+ * chained on a rule built by a static call or `new` (`->where()`,
+ * `->ignore()`, `->min()`), or one in the parameter of a string rule
+ * (`'after:'.…`, #422). These cannot change the keys or the type, except
+ * `->only()` / `->except()`, which narrow an enum rule, and the parameters of
+ * a rule like `in:`. The same goes for a value that is only passed on to such
+ * a place, by a local variable or by a helper method it is an argument of
+ * (#420).
  *
  * Reports only branches in the `rules()` method itself. Never evaluates
  * anything.
@@ -53,6 +68,25 @@ final class RequestStateBranches
 
     /** Rules whose arguments name a table, column or ID, never a type. */
     private const array DATABASE_RULES = ['unique', 'exists'];
+
+    /** Contracts of a custom rule, whose type Typefinder does not read. */
+    private const array CUSTOM_RULES = [ValidationRule::class, Rule::class, InvokableRule::class];
+
+    /** Rules of those contracts whose constructor arguments decide the type. */
+    private const array TYPED_RULES = [Enum::class, In::class, AnyOf::class, ParameterizedRule::class];
+
+    /**
+     * String rules whose parameters bound or look up the value, and so change
+     * no key and no type, unlike those of `in`, `array` or `required_if`.
+     */
+    private const array PARAMETER_RULES = [
+        'after', 'after_or_equal', 'before', 'before_or_equal', 'date_equals', 'date_format',
+        'min', 'max', 'size', 'between', 'gt', 'gte', 'lt', 'lte', 'multiple_of',
+        'digits', 'digits_between', 'min_digits', 'max_digits', 'decimal',
+        'regex', 'not_regex', 'starts_with', 'ends_with', 'doesnt_start_with', 'doesnt_end_with',
+        'unique', 'exists', 'same', 'different', 'not_in', 'in_array',
+        'mimes', 'mimetypes', 'extensions', 'dimensions',
+    ];
 
     /** Chained methods whose arguments narrow the type (an enum rule's cases). */
     private const array NARROWING_METHODS = ['only', 'except'];
@@ -154,6 +188,17 @@ final class RequestStateBranches
             $mark($call->getArgs());
         }
 
+        /** @var list<New_> $calls */
+        $calls = $finder->find($stmts, self::isCustomRule(...));
+        $values = array_merge(...array_map(static fn (New_ $new): array => $new->getArgs(), $calls), ...self::ruleParameters($stmts));
+
+        foreach ($values as $value) {
+            // A variable assigned in the value can be used elsewhere.
+            if (! $finder->findFirstInstanceOf($value, Assign::class) instanceof Assign) {
+                $mark([$value]);
+            }
+        }
+
         /** @var list<MethodCall|StaticCall> $calls */
         $calls = $finder->find($stmts, static fn (Node $node): bool => ($node instanceof MethodCall || $node instanceof StaticCall) && $node->name instanceof Identifier && ! $node->isFirstClassCallable());
 
@@ -180,7 +225,7 @@ final class RequestStateBranches
 
         // Again after each variable found, as another may be assigned to it.
         do {
-            $found = array_find_key($assigned, static fn (array $values, string $name): bool => self::onlyConfigures($stmts, $name, $configuring));
+            $found = array_find_key($assigned, static fn (array $values, string $name): bool => self::onlyConfigures($stmts, $name, $configuring + self::ownUses($name, $values)));
 
             if ($found !== null) {
                 $mark($assigned[$found]);
@@ -189,6 +234,111 @@ final class RequestStateBranches
         } while ($found !== null);
 
         return $configuring;
+    }
+
+    /**
+     * The uses of a variable in the values it is assigned itself, by object
+     * ID (`$user = $user instanceof User ? $user : null`). They matter only
+     * where the variable is used elsewhere (#424).
+     *
+     * @param  list<Expr>  $values
+     * @return array<int, true>
+     */
+    private static function ownUses(string $variable, array $values): array
+    {
+        $finder = new NodeFinder;
+        $uses = [];
+
+        foreach ($values as $value) {
+            // Another variable assigned in the value can carry it elsewhere.
+            if ($finder->findFirstInstanceOf($value, Assign::class) instanceof Assign) {
+                continue;
+            }
+
+            foreach ($finder->find($value, static fn (Node $node): bool => $node instanceof Variable && $node->name === $variable) as $use) {
+                $uses[spl_object_id($use)] = true;
+            }
+        }
+
+        return $uses;
+    }
+
+    /**
+     * The expressions that supply the parameters of a string rule of
+     * {@see self::PARAMETER_RULES}, as in `'max:'.$max` and `"max:{$max}"`.
+     *
+     * @param  array<Node>  $stmts
+     * @return list<list<Expr>> per string
+     */
+    private static function ruleParameters(array $stmts): array
+    {
+        $finder = new NodeFinder;
+        $parameters = [];
+        $inner = [];
+
+        // The outermost concatenation comes first, and has the whole string.
+        foreach ($finder->find($stmts, static fn (Node $node): bool => $node instanceof Concat || $node instanceof InterpolatedString) as $string) {
+            if (isset($inner[spl_object_id($string)])) {
+                continue;
+            }
+
+            $parts = $string instanceof InterpolatedString ? $string->parts : [];
+
+            for ($left = $string; $left instanceof Concat; $left = $left->left) {
+                $inner[spl_object_id($left)] = true;
+                array_unshift($parts, $left->right);
+
+                if (! $left->left instanceof Concat) {
+                    array_unshift($parts, $left->left);
+                }
+            }
+
+            $text = '';
+            $found = [];
+
+            foreach ($parts as $part) {
+                if ($part instanceof String_ || $part instanceof InterpolatedStringPart) {
+                    $text .= $part->value;
+                } elseif (self::isParameterOf($text, $part)) {
+                    $found[] = $part;
+                }
+            }
+
+            $parameters[] = $found;
+        }
+
+        return $parameters;
+    }
+
+    /**
+     * Whether an expression written after `$text` in a rule string is (part
+     * of) a parameter that changes no type.
+     */
+    private static function isParameterOf(string $text, Expr $expr): bool
+    {
+        // The rule the expression is in: `required|max:` is in `max`.
+        $rule = explode(':', substr((string) strrchr('|'.$text, '|'), 1), 2);
+
+        return isset($rule[1])
+            && in_array(Str::snake(Str::studly(trim($rule[0]))), self::PARAMETER_RULES, true)
+            // `'max:'.($x ? '5|integer' : '5')` adds a rule.
+            && ! new NodeFinder()->findFirst($expr, static fn (Node $node): bool => ($node instanceof String_ || $node instanceof InterpolatedStringPart) && str_contains($node->value, '|')) instanceof Node;
+    }
+
+    /**
+     * Whether the node builds a custom rule, whose constructor arguments
+     * cannot change the type (#423).
+     */
+    private static function isCustomRule(Node $node): bool
+    {
+        if (! $node instanceof New_ || ! $node->class instanceof Name) {
+            return false;
+        }
+
+        $class = $node->class->toString();
+        $isA = static fn (string $type): bool => is_a($class, $type, true);
+
+        return array_any(self::CUSTOM_RULES, $isA) && ! array_any(self::TYPED_RULES, $isA);
     }
 
     /**
