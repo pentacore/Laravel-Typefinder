@@ -28,6 +28,10 @@ use Pentacore\Typefinder\Resolvers\PhpDocTypeMapper;
 use Pentacore\Typefinder\Support\ClassDiscovery;
 use Pentacore\Typefinder\Support\GeneratedClasses;
 use Pentacore\Typefinder\Support\ParsedSource;
+use PhpParser\Node\Expr\ConstFetch;
+use PhpParser\Node\Expr\PropertyFetch;
+use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Identifier;
 use PhpParser\Node\Stmt\ClassMethod;
 use PHPStan\PhpDocParser\Ast\Type\TypeNode;
 use ReflectionAttribute;
@@ -108,16 +112,7 @@ class BroadcastExtractor
         if ($declared !== []) {
             $channels = $declared;
         } else {
-            $channels = $this->resolveChannels($instance);
-            if ($channels === null) {
-                // broadcastOn likely interpolates uninit ctor-promoted props
-                // (e.g. `'party.'.$this->partyId`). Retry with a sentinel-prefilled
-                // instance so the channel template comes out as a literal
-                // (`'party.{partyId}'`), matching the OrderShipped convention.
-                $prefilled = $reflectionClass->newInstanceWithoutConstructor();
-                $this->prefillUninitializedProperties($prefilled, $reflectionClass);
-                $channels = $this->withPlaceholders($this->resolveChannels($prefilled));
-            }
+            $channels = $this->channelTemplates($instance, $reflectionClass);
 
             if ($channels === null) {
                 throw new RuntimeException('Could not resolve channels for '.$eventClass);
@@ -249,7 +244,7 @@ class BroadcastExtractor
         return $reflectionClass->newInstanceWithoutConstructor();
     }
 
-    protected function prefillUninitializedProperties(object $instance, ReflectionClass $reflectionClass): void
+    protected function prefillProperties(object $instance, ReflectionClass $reflectionClass, bool $uninitialized): void
     {
         $this->intSentinels = [];
 
@@ -258,7 +253,8 @@ class BroadcastExtractor
                 continue;
             }
 
-            if ($reflectionProperty->isInitialized($instance)) {
+            // A property without a type or with `= null` is null, not uninitialized.
+            if ($reflectionProperty->isInitialized($instance) ? $reflectionProperty->getValue($instance) !== null : ! $uninitialized) {
                 continue;
             }
 
@@ -294,8 +290,12 @@ class BroadcastExtractor
     protected function sentinelFor(ReflectionProperty $reflectionProperty): null|string|array|int|float|false|Model
     {
         $type = $reflectionProperty->getType();
+        if (! $type instanceof ReflectionType) {
+            return '{'.$reflectionProperty->getName().'}';
+        }
+
         if (! $type instanceof ReflectionNamedType) {
-            return $type instanceof ReflectionType && $type->allowsNull() ? null : self::NO_SENTINEL;
+            return $type->allowsNull() ? null : self::NO_SENTINEL;
         }
 
         $name = $type->getName();
@@ -364,6 +364,60 @@ class BroadcastExtractor
     }
 
     /**
+     * The channels `broadcastOn()` gives, with a property in a name as
+     * `{name}`: `'party.'.$this->partyId` is `party.{partyId}`.
+     *
+     * @param  ReflectionClass<object>  $reflectionClass
+     * @return ?list<array{type: string, name: string}>
+     */
+    private function channelTemplates(object $instance, ReflectionClass $reflectionClass): ?array
+    {
+        $plain = $this->resolveChannels($instance);
+        $templates = $this->withPlaceholders($this->readPrefilled($reflectionClass, $this->resolveChannels(...)));
+
+        if ($plain === null || $templates === null) {
+            return $templates ?? $plain;
+        }
+
+        // Read as null, a property leaves a hole (`party.`); any other
+        // channel is one the event uses while the property is null (#352).
+        $holes = array_map(
+            static fn (array $channel): array => ['type' => $channel['type'], 'name' => (string) preg_replace('/\{\w+\}/', '', $channel['name'])],
+            $templates,
+        );
+
+        return [
+            ...$templates,
+            ...array_values(array_filter($plain, static fn (array $channel): bool => ! in_array($channel, $holes, true) && ! in_array($channel, $templates, true))),
+        ];
+    }
+
+    /**
+     * What $read gives for an instance whose null properties are filled with
+     * placeholders, or failing that, its uninitialized ones too.
+     *
+     * @template T
+     *
+     * @param  ReflectionClass<object>  $reflectionClass
+     * @param  callable(object): ?T  $read
+     * @return ?T
+     */
+    private function readPrefilled(ReflectionClass $reflectionClass, callable $read): mixed
+    {
+        foreach ([false, true] as $uninitialized) {
+            $prefilled = $this->cheapInstance($reflectionClass);
+            $this->prefillProperties($prefilled, $reflectionClass, $uninitialized);
+            $value = $read($prefilled);
+
+            if ($value !== null) {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * The name `broadcastAs()` gives, with a property it reads as `{name}`
      * like in a channel (#351).
      *
@@ -375,13 +429,7 @@ class BroadcastExtractor
             return null;
         }
 
-        $name = $this->broadcastAs($instance);
-
-        if ($name === null) {
-            $prefilled = $this->cheapInstance($reflectionClass);
-            $this->prefillUninitializedProperties($prefilled, $reflectionClass);
-            $name = $this->broadcastAs($prefilled);
-        }
+        $name = $this->readPrefilled($reflectionClass, $this->broadcastAs(...)) ?? $this->broadcastAs($instance);
 
         if ($name === null) {
             $this->warnings[] = sprintf(
@@ -486,7 +534,7 @@ class BroadcastExtractor
                 throw new RuntimeException(sprintf('%s::broadcastWith() does not return an array; declare the payload with #[TypefinderBroadcast(payload: …)]', $reflectionClass->getName()));
             }
 
-            return $this->payloadFromValues($with, $reflectionClass->getName());
+            return $this->payloadFromValues($with, $reflectionClass);
         }
 
         // Framework-internal trait properties (e.g. `$socket` from
@@ -550,18 +598,21 @@ class BroadcastExtractor
     }
 
     /**
-     * The type of each value `broadcastWith()` returned.
+     * The type of each value `broadcastWith()` returned. One that is null
+     * may only be so until the constructor runs, so its source is read (#352).
      *
      * @param  array<array-key, mixed>  $with
      * @return array<string, string>
      */
-    private function payloadFromValues(array $with, string $eventClass): array
+    private function payloadFromValues(array $with, ReflectionClass $reflectionClass): array
     {
         $payload = [];
         foreach ($with as $key => $value) {
-            $type = $this->valueType($value);
+            $type = $value === null ? $this->nullValueType((string) $key, $reflectionClass) : $this->valueType($value);
             if ($type === null) {
-                $this->warnUnknown($eventClass, (string) $key, sprintf('broadcastWith() returns a %s for it', get_debug_type($value)));
+                $this->warnUnknown($reflectionClass->getName(), (string) $key, $value === null
+                    ? 'broadcastWith() returns null for it without the constructor'
+                    : sprintf('broadcastWith() returns a %s for it', get_debug_type($value)));
                 $type = 'unknown';
             }
 
@@ -569,6 +620,44 @@ class BroadcastExtractor
         }
 
         return $payload;
+    }
+
+    /**
+     * The type of a payload key whose value was null: that of the property
+     * it is, or `null` when the code says so. Null when not known.
+     *
+     * @param  ReflectionClass<object>  $reflectionClass
+     */
+    private function nullValueType(string $key, ReflectionClass $reflectionClass): ?string
+    {
+        $method = $this->methodNode(new ReflectionMethod($reflectionClass->getName(), 'broadcastWith'));
+        $types = [];
+
+        foreach ($method instanceof ClassMethod ? new ReturnedArrayReader()->returns($method) : [] as $returned) {
+            foreach ($returned->parts as $part) {
+                if ($part->key !== $key) {
+                    continue;
+                }
+
+                $value = $part->value;
+                $property = $value instanceof PropertyFetch && $value->var instanceof Variable && $value->var->name === 'this' && $value->name instanceof Identifier
+                    ? $value->name->toString()
+                    : null;
+                $type = match (true) {
+                    $value instanceof ConstFetch && $value->name->toLowerString() === 'null' => 'null',
+                    $property !== null && $reflectionClass->hasProperty($property) => $this->typeToTsHint($reflectionClass->getProperty($property)->getType()),
+                    default => null,
+                };
+
+                if ($type === null || $type === 'unknown') {
+                    return null;
+                }
+
+                $types[] = $type;
+            }
+        }
+
+        return $types === [] ? null : TypeScriptRenderer::union($types);
     }
 
     /**
