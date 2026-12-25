@@ -8,6 +8,7 @@ use App\Http\Requests\PutRowRequest;
 use Pentacore\Typefinder\Extractors\RequestExtractor;
 use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Fixtures\NumericKeyRequest;
 use Tests\TestCase;
 
 /**
@@ -45,6 +46,19 @@ final class KeyedWildcardItemsTest extends TestCase
         yield 'object items without @var, named' => [
             'rows', true, "  rows?: PutRowRequestRows[] | Record<string, PutRowRequestRows>;\n",
         ];
+        yield '@var array<string, V>|null is a map' => [
+            'notes', false, "  notes?: Record<string, string> | null;\n",
+        ];
+        yield '@var ?array<string, V> is a map' => [
+            'hints', false, "  hints?: Record<string, string> | null;\n",
+        ];
+        yield '@var null|list<V> is a list' => ['scores', false, "  scores?: number[] | null;\n"];
+        yield '@var alias of a nullable map is a map' => [
+            'labels', false, "  labels?: Record<string, string> | null;\n",
+        ];
+        yield '@var list<V>|array<string, V>|null is either' => [
+            'totals', false, "  totals?: number[] | Record<string, number> | null;\n",
+        ];
         yield 'no rule of its own is a list' => ['tags', false, "  tags?: string[];\n"];
     }
 
@@ -55,5 +69,13 @@ final class KeyedWildcardItemsTest extends TestCase
         $output = new TypeScriptRenderer()->renderRequest($request, [], $extractNested);
 
         $this->assertStringContainsString($expected, $output, $field);
+    }
+
+    public function test_a_numeric_rule_key_takes_its_declared_container(): void
+    {
+        $request = new RequestExtractor()->extract(NumericKeyRequest::class);
+        $output = new TypeScriptRenderer()->renderRequest($request, [], false);
+
+        $this->assertStringContainsString('?: Record<string, string> | null;', $output);
     }
 }

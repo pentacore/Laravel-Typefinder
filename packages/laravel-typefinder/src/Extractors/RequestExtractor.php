@@ -303,14 +303,7 @@ class RequestExtractor
      */
     protected function documentedArrayType(string $path, bool $isList): ?string
     {
-        if (! isset($this->varTypes[$path])) {
-            return null;
-        }
-
-        ['type' => $type, 'class' => $class] = $this->varTypes[$path];
-        $scopes = [];
-        $scope = $this->phpDocReader->scopeFor($class, $class, $scopes);
-        $members = $scope instanceof PhpDocScope ? $this->arrayMembers($type, $scope, $isList) : null;
+        $members = $this->documentedArrayMembers($path, $isList);
 
         if ($members === null || $members === []) {
             return null;
@@ -324,6 +317,25 @@ class RequestExtractor
         );
 
         return implode(' | ', array_unique($types));
+    }
+
+    /**
+     * The array types a key's `@var` PHPDoc is a union of; null without a
+     * `@var`, or with one that has a member which is no array type.
+     *
+     * @return ?list<array{TypeNode, PhpDocScope}>
+     */
+    private function documentedArrayMembers(string $path, bool $isList): ?array
+    {
+        if (! isset($this->varTypes[$path])) {
+            return null;
+        }
+
+        ['type' => $type, 'class' => $class] = $this->varTypes[$path];
+        $scopes = [];
+        $scope = $this->phpDocReader->scopeFor($class, $class, $scopes);
+
+        return $scope instanceof PhpDocScope ? $this->arrayMembers($type, $scope, $isList) : null;
     }
 
     /**
@@ -391,7 +403,8 @@ class RequestExtractor
     /**
      * The container each rule key's `@var` PHPDoc declares, for keys whose
      * `.*` rules type the items: `array<string, V>` is a map, `list<V>` and
-     * `array<int, V>` a list. Any other `@var` declares neither.
+     * `array<int, V>` a list. `null` in the type is ignored (#296). Any other
+     * `@var`, or a union of both, declares neither.
      *
      * @return array<string, 'map'|'list'>
      */
@@ -399,30 +412,43 @@ class RequestExtractor
     {
         $containers = [];
 
-        foreach ($this->varTypes as $key => ['type' => $type]) {
-            if (! $type instanceof GenericTypeNode) {
-                continue;
-            }
+        foreach (array_keys($this->varTypes) as $key) {
+            $declared = array_unique(array_map(
+                fn (array $member): ?string => $this->containerOf($member[0]),
+                $this->documentedArrayMembers((string) $key, false) ?? [],
+            ));
 
-            $name = strtolower($type->type->name);
-            $keyType = count($type->genericTypes) === 2 && $type->genericTypes[0] instanceof IdentifierTypeNode
-                ? strtolower($type->genericTypes[0]->name)
-                : null;
-
-            $container = match (true) {
-                in_array($name, ['list', 'non-empty-list'], true) => 'list',
-                ! in_array($name, ['array', 'non-empty-array'], true) => null,
-                in_array($keyType, ['string', 'non-empty-string'], true) => 'map',
-                in_array($keyType, ['int', 'positive-int', 'non-negative-int'], true) => 'list',
-                default => null,
-            };
-
-            if ($container !== null) {
-                $containers[$key] = $container;
+            if (count($declared) === 1 && $declared[0] !== null) {
+                $containers[$key] = $declared[0];
             }
         }
 
         return $containers;
+    }
+
+    /**
+     * The container one array type is; null when it does not say.
+     *
+     * @return 'map'|'list'|null
+     */
+    private function containerOf(TypeNode $type): ?string
+    {
+        if (! $type instanceof GenericTypeNode) {
+            return null;
+        }
+
+        $name = strtolower($type->type->name);
+        $keyType = count($type->genericTypes) === 2 && $type->genericTypes[0] instanceof IdentifierTypeNode
+            ? strtolower($type->genericTypes[0]->name)
+            : null;
+
+        return match (true) {
+            in_array($name, ['list', 'non-empty-list'], true) => 'list',
+            ! in_array($name, ['array', 'non-empty-array'], true) => null,
+            in_array($keyType, ['string', 'non-empty-string'], true) => 'map',
+            in_array($keyType, ['int', 'positive-int', 'non-negative-int'], true) => 'list',
+            default => null,
+        };
     }
 
     /**
