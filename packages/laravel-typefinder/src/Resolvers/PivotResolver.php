@@ -48,7 +48,7 @@ final class PivotResolver
                 'columns' => count($relations) === 1
                     ? $this->columns($relations[0])
                     : $this->mergeColumns($relations),
-                'withTimestamps' => in_array(true, array_column($relations, 'withTimestamps'), true),
+                'withTimestamps' => array_any($relations, $this->addsTimestamps(...)),
             ];
         }
 
@@ -73,11 +73,23 @@ final class PivotResolver
         }
 
         $read = array_column($this->columns($pivot), 'name');
-        if ($pivot['withTimestamps'] ?? false) {
+        if ($this->addsTimestamps($pivot)) {
             $read = [...$read, 'created_at', 'updated_at'];
         }
 
         return array_values(array_unique(array_intersect($read, $optional)));
+    }
+
+    /**
+     * Whether `created_at` / `updated_at` come on top of the pivot's columns.
+     * The columns read from a relation have its timestamps already, by the
+     * names `withTimestamps()` was given (#313).
+     *
+     * @param  array<string, mixed>  $pivot
+     */
+    private function addsTimestamps(array $pivot): bool
+    {
+        return ! isset($pivot['columns']) && ($pivot['withTimestamps'] ?? false);
     }
 
     /**
@@ -92,7 +104,7 @@ final class PivotResolver
 
         foreach ($relations as $relation) {
             $columns = array_column($this->columns($relation), null, 'name');
-            if ($relation['withTimestamps']) {
+            if ($this->addsTimestamps($relation)) {
                 foreach (['created_at', 'updated_at'] as $timestamp) {
                     $columns[$timestamp] ??= ['name' => $timestamp, 'type' => 'string', 'nullable' => true];
                 }

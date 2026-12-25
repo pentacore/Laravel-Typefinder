@@ -104,23 +104,82 @@ class TypeScriptRenderer
     {
         $output = $render();
 
-        preg_match_all("/^import type \\{ (.+) \\} from '[^']+';$/m", $output, $imports);
-        preg_match_all('/^export type ([A-Za-z_$][\w$]*)/m', $output, $declared);
-        $names = array_merge($declared[1], ...array_map(static fn (string $list): array => explode(', ', $list), $imports[1]));
-
+        $names = $this->fileNames($output);
         $this->clashingNames = array_keys(array_filter(array_count_values($names), static fn (int $count): bool => $count > 1));
         if ($this->clashingNames === []) {
-            return $output;
+            return $this->withoutGlobalRecord($output);
         }
 
         $this->takenNames = $names;
 
         try {
-            return $render();
+            return $this->withoutGlobalRecord($render());
         } finally {
             $this->clashingNames = [];
             $this->takenNames = [];
         }
+    }
+
+    /**
+     * The names a file declares and imports, an alias as `Name as Alias`.
+     *
+     * @return list<string>
+     */
+    private function fileNames(string $output): array
+    {
+        preg_match_all("/^import type \\{ (.+) \\} from '[^']+';$/m", $output, $imports);
+        preg_match_all('/^export type ([A-Za-z_$][\w$]*)/m', $output, $declared);
+
+        return array_merge($declared[1], ...array_map(static fn (string $list): array => explode(', ', $list), $imports[1]));
+    }
+
+    /**
+     * Each `Record<K, V>` as the mapped type it stands for, `{ [P in K]: V }`,
+     * for a file in which `Record` is a generated type (#315).
+     */
+    private function withoutGlobalRecord(string $output): string
+    {
+        if (! in_array('Record', $this->fileNames($output), true)) {
+            return $output;
+        }
+
+        $offset = 0;
+        while (preg_match('/\bRecord</', $output, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
+            $start = $match[0][1];
+            $offset = $start + strlen('Record<');
+            $depth = 0;
+            $comma = null;
+
+            for ($end = $offset, $length = strlen($output); $end < $length; $end++) {
+                $character = $output[$end];
+
+                if ($character === "'" || $character === '"') {
+                    // Past a string literal, which may hold any of the others.
+                    preg_match('/'.$character.'(?:\\\\.|[^\\\\'.$character.'])*'.$character.'?/A', $output, $string, 0, $end);
+                    $end += strlen($string[0] ?? $character) - 1;
+                } elseif ($character === '>' && $output[$end - 1] === '=') {
+                    continue;
+                } elseif (str_contains('<{[(', $character)) {
+                    $depth++;
+                } elseif ($depth > 0 && str_contains('>}])', $character)) {
+                    $depth--;
+                } elseif ($depth === 0 && $character === ',') {
+                    $comma ??= $end;
+                } elseif ($character === '>') {
+                    break;
+                }
+            }
+
+            // One type argument: the generated type itself, a model with a morphTo.
+            if ($comma !== null && $end < $length) {
+                $key = trim(substr($output, $offset, $comma - $offset));
+                $value = trim(substr($output, $comma + 1, $end - $comma - 1));
+                $output = substr($output, 0, $start).sprintf('{ [K in %s]: %s }', $key, $value).substr($output, $end + 1);
+                $offset = $start;
+            }
+        }
+
+        return $output;
     }
 
     /**
@@ -186,6 +245,23 @@ class TypeScriptRenderer
     public static function arrayOf(string $type): string
     {
         return (self::hasTopLevelOperator($type) ? '('.$type.')' : $type).'[]';
+    }
+
+    /**
+     * The union of types, with one `null` at the end when any of them has it;
+     * `unknown` when one is.
+     *
+     * @param  non-empty-list<string>  $types
+     */
+    public static function union(array $types): string
+    {
+        if (in_array('unknown', $types, true)) {
+            return 'unknown';
+        }
+
+        $members = array_unique(array_map(static fn (string $type): string => (string) preg_replace('/ \| null$/', '', $type), $types));
+
+        return self::appendNullable(implode(' | ', $members), array_any($types, self::unionContainsNull(...)));
     }
 
     /**
@@ -965,6 +1041,10 @@ TS;
                 return 'Record<string, '.$this->resolveTypeString($type['recordOf'], false, $allEnums, $imports, $fromDir, $selfFqcn, $allModels, $allResources).'>';
             }
 
+            if (isset($type['object'])) {
+                return $this->inlineObject($type['object'], $allEnums, $imports, $fromDir, $selfFqcn, $allModels, $allResources);
+            }
+
             if (isset($type['in'])) {
                 // Numbers are the values of an `in` rule on a numeric field.
                 $values = array_map(fn (int|float|string $v): string => is_string($v) ? self::stringLiteral($v) : (string) $v, $type['in']);
@@ -984,6 +1064,28 @@ TS;
         }
 
         return 'unknown';
+    }
+
+    /**
+     * A request field's nested shape as a type on one line, for a member of a
+     * union: `{ name: string; tags?: string[] }`.
+     *
+     * @param  array{type: string, children: list<array>, arrayDepth?: int, nullableItems?: list<bool>, container?: 'map'|'both'}  $shape
+     * @param  list<string>  $imports
+     */
+    private function inlineObject(array $shape, ?array $allEnums, array &$imports, string $fromDir, ?string $selfFqcn, ?array $allModels, ?array $allResources): string
+    {
+        $members = [];
+        foreach ($shape['children'] as $child) {
+            $type = isset($child['children'])
+                ? $this->inlineObject($child, $allEnums, $imports, $fromDir, $selfFqcn, $allModels, $allResources)
+                : $this->resolveTypeString($child['type'], (bool) $child['nullable'], $allEnums, $imports, $fromDir, $selfFqcn, $allModels, $allResources);
+            $members[] = self::propertyKey((string) $child['name']).($child['required'] ? '' : '?').': '.self::appendNullable($type, (bool) $child['nullable']);
+        }
+
+        $object = '{ '.implode('; ', $members).' }';
+
+        return implode(' | ', array_map(static fn (array $wrapper): string => $wrapper[0].$object.$wrapper[1], $this->containerWrappers($shape)));
     }
 
     /**
@@ -1085,7 +1187,8 @@ TS;
                 return sprintf('  %s?: %s | null;', $name, $rel['generic'] ?? 'T');
 
             default:
-                return null;
+                // A relation class outside the hierarchy of Laravel (#317).
+                return sprintf('  %s?: unknown;', $name);
         }
     }
 
@@ -1190,17 +1293,7 @@ TS;
             return;
         }
 
-        // `items.*.*.name` is an array of arrays of objects; `nullableItems`
-        // says, from the outer array in, which may hold null: `({ … } | null)[]`.
-        // `container` says whether the outer one is a list, a map with string
-        // keys or either (#259): `{ … }[] | Record<string, { … }>`.
-        $depth = $isObjectArray ? max(1, (int) ($field['arrayDepth'] ?? 1)) : 0;
-        $nullableItems = $field['nullableItems'] ?? array_fill(0, $depth, false);
-        $wrappers = match ($isObjectArray ? $field['container'] ?? 'list' : 'list') {
-            'map' => [$this->containerWrapper($nullableItems, true)],
-            'both' => [$this->containerWrapper($nullableItems, false), $this->containerWrapper($nullableItems, true)],
-            default => [$this->containerWrapper($nullableItems, false)],
-        };
+        $wrappers = $this->containerWrappers($field);
 
         if ($extractNested) {
             $nestedName = $this->nestedTypeName($typeName, (string) $field['name'], $extractedTypes);
@@ -1235,6 +1328,29 @@ TS;
         }
 
         $lines[] = sprintf('%s}%s%s;', $prefix, $close, $nullable ? ' | null' : '');
+    }
+
+    /**
+     * What wraps the object type of a field with `children`, once per
+     * container it may be in.
+     *
+     * `items.*.*.name` is an array of arrays of objects; `nullableItems`
+     * says, from the outer array in, which may hold null: `({ … } | null)[]`.
+     * `container` says whether the outer one is a list, a map with string
+     * keys or either (#259): `{ … }[] | Record<string, { … }>`.
+     *
+     * @return non-empty-list<array{string, string}>
+     */
+    private function containerWrappers(array $field): array
+    {
+        $isObjectArray = $field['type'] === 'object-array';
+        $nullableItems = $field['nullableItems'] ?? array_fill(0, $isObjectArray ? max(1, (int) ($field['arrayDepth'] ?? 1)) : 0, false);
+
+        return match ($isObjectArray ? $field['container'] ?? 'list' : 'list') {
+            'map' => [$this->containerWrapper($nullableItems, true)],
+            'both' => [$this->containerWrapper($nullableItems, false), $this->containerWrapper($nullableItems, true)],
+            default => [$this->containerWrapper($nullableItems, false)],
+        };
     }
 
     /**

@@ -8,6 +8,7 @@ use BackedEnum;
 use ErrorException;
 use Illuminate\Contracts\Validation\ParameterizedRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ConditionalRules;
 use Illuminate\Validation\NestedRules;
@@ -215,31 +216,24 @@ class RequestExtractor
     public function extract(string $requestClass): array
     {
         $this->warnings = [];
+        // One extractor reads every request of a run (#325).
+        $this->varTypes = [];
+        $this->declaredContainers = [];
         $reflectionClass = new ReflectionClass($requestClass);
-        $formRequest = $this->createRequestInstance($requestClass);
 
         try {
-            $rules = $this->callRules($formRequest);
-        } catch (\Throwable) {
-            $this->applyNullSafeResolvers($formRequest);
-            try {
-                $rules = $this->callRules($formRequest);
-            } catch (\Throwable $e2) {
-                try {
-                    $rules = $this->callRulesWithNullContext($formRequest);
-                } catch (\Throwable) {
-                    $fallback = $this->synthesizeFieldsFromOverrides($reflectionClass);
-                    if ($fallback === null) {
-                        throw $e2;
-                    }
-
-                    return [
-                        'name' => $reflectionClass->getShortName(),
-                        'fqcn' => $requestClass,
-                        'fields' => $fallback,
-                    ];
-                }
+            $rules = $this->rulesOf($requestClass);
+        } catch (\Throwable $throwable) {
+            $fallback = $this->synthesizeFieldsFromOverrides($reflectionClass);
+            if ($fallback === null) {
+                throw $throwable;
             }
+
+            return [
+                'name' => $reflectionClass->getShortName(),
+                'fqcn' => $requestClass,
+                'fields' => $fallback,
+            ];
         }
 
         $overrides = $this->getTypeOverrides($reflectionClass);
@@ -278,6 +272,36 @@ class RequestExtractor
         }
 
         return $result;
+    }
+
+    /**
+     * What `rules()` returns with no route, user or input; when it cannot do
+     * without them, with stand-ins that read as null.
+     *
+     * @param  class-string<FormRequest>  $requestClass
+     * @return array<array-key, mixed>
+     *
+     * @throws \Throwable when the request cannot be built or `rules()` cannot be called
+     */
+    private function rulesOf(string $requestClass): array
+    {
+        $formRequest = $this->createRequestInstance($requestClass);
+
+        try {
+            return $this->callRules($formRequest);
+        } catch (\Throwable) {
+            $this->applyNullSafeResolvers($formRequest);
+        }
+
+        try {
+            return $this->callRules($formRequest);
+        } catch (\Throwable $throwable) {
+            try {
+                return $this->callRulesWithNullContext($formRequest);
+            } catch (\Throwable) {
+                throw $throwable;
+            }
+        }
     }
 
     /**
@@ -856,6 +880,8 @@ class RequestExtractor
         }
 
         return array_any($node['children'], fn (array $child): bool => match (true) {
+            // `'key?' => 'type'` in #[TypefinderOverrides] (#330).
+            isset($child['optionalOverride']) => false,
             $child['rules'] !== null => $this->isRequired($child['rules']),
             $child['children'] === [] => true,
             default => $this->anyKeyRequired($child),
@@ -863,16 +889,41 @@ class RequestExtractor
     }
 
     /**
-     * The keys an `array:a,b` rule allows, or null without one.
+     * The keys the `array:a,b` rule of any branch allows; null without one,
+     * or when a branch has an `array` rule that allows every key.
      *
      * @param  list<mixed>  $rules
      * @return ?list<string>
      */
     protected function allowedKeys(array $rules): ?array
     {
+        $allowed = [];
+
+        foreach ($this->variants($rules) as $variant) {
+            if (! $this->isArrayRule($variant)) {
+                continue;
+            }
+
+            $keys = $this->variantAllowedKeys($variant);
+            if ($keys === null) {
+                return null;
+            }
+
+            array_push($allowed, ...$keys);
+        }
+
+        return $allowed === [] ? null : array_values(array_unique($allowed));
+    }
+
+    /**
+     * @param  list<mixed>  $rules  one variant
+     * @return ?list<string>
+     */
+    private function variantAllowedKeys(array $rules): ?array
+    {
         foreach ($rules as $rule) {
             if (is_string($rule) && str_starts_with($rule, 'array:')) {
-                $keys = array_values(array_filter(array_map(trim(...), explode(',', substr($rule, 6))), static fn (string $key): bool => $key !== ''));
+                $keys = array_values(array_filter(array_map(trim(...), $this->ruleParameters($rule)), static fn (string $key): bool => $key !== ''));
 
                 return $keys === [] ? null : $keys;
             }
@@ -910,6 +961,30 @@ class RequestExtractor
         if ($node['children'] === [] || ($ownType !== 'unknown' && ! $this->isArrayRule($rules))) {
             return ['type' => $ownType];
         }
+
+        // The branches of a `Rule::when()` that take something else than an array (#327).
+        $others = [];
+        foreach ($this->variants($rules) as $variant) {
+            $type = $this->isArrayRule($variant) ? 'unknown' : $this->resolveVariantType($variant);
+            if ($type !== 'unknown' && $type !== 'never') {
+                $others[serialize($type)] = $type;
+            }
+        }
+
+        $shape = $this->keyedShape($node, $path);
+
+        return $others === [] ? $shape : ['type' => ['anyOf' => [isset($shape['children']) ? ['object' => $shape] : $shape['type'], ...array_values($others)]]];
+    }
+
+    /**
+     * The type of a node that has keys below it, as {@see self::resolveShape()} returns it.
+     *
+     * @param  array{rules: ?list<mixed>, children: array<array-key, array>}  $node
+     * @return array{type: mixed, children?: list<array>, arrayDepth?: int, nullableItems?: list<bool>, container?: 'map'|'both'}
+     */
+    private function keyedShape(array $node, string $path): array
+    {
+        $rules = $node['rules'] ?? [];
 
         $named = $node['children'];
         $wildcard = $named['*'] ?? null;
@@ -1209,9 +1284,8 @@ class RequestExtractor
                 return array_values((array) new ReflectionProperty($rule, 'values')->getValue($rule));
             }
 
-            // Parsed as Laravel parses rule parameters.
             if (is_string($rule) && str_starts_with($rule, 'in:')) {
-                return str_getcsv(substr($rule, 3), ',', '"', '\\');
+                return $this->ruleParameters($rule);
             }
         }
 
@@ -1253,7 +1327,7 @@ class RequestExtractor
 
             // 'array:name,email' — only the listed keys are allowed
             if (str_starts_with($rule, 'array:')) {
-                return $this->keyedArrayType(explode(',', substr($rule, 6)));
+                return $this->keyedArrayType($this->ruleParameters($rule));
             }
 
             $ruleName = explode(':', $rule)[0];
@@ -1372,7 +1446,21 @@ class RequestExtractor
      */
     protected function isNullable(array $rules): bool
     {
-        return array_any($this->variants($rules), static fn (array $variant): bool => in_array('nullable', $variant, true));
+        return array_any($this->variants($rules), fn (array $variant): bool => in_array('nullable', $variant, true)
+            // `Rule::anyOf()` gets the null, unless `required` stops it first (#321).
+            || ! in_array('required', $variant, true) && array_any($variant, $this->acceptsNull(...)));
+    }
+
+    /**
+     * Whether a rule is a `Rule::anyOf()` with a rule set that lets null through.
+     */
+    private function acceptsNull(mixed $rule): bool
+    {
+        return class_exists(AnyOf::class) && $rule instanceof AnyOf && array_any(
+            (array) new ReflectionProperty($rule, 'rules')->getValue($rule),
+            // A keyed set has the rules of the value's keys, not of the value.
+            fn (mixed $ruleSet): bool => (! is_array($ruleSet) || ! Arr::isAssoc($ruleSet)) && $this->isNullable($this->normalizeRules($ruleSet)),
+        );
     }
 
     /**
@@ -1466,7 +1554,19 @@ class RequestExtractor
     }
 
     /**
-     * A rule string from a rule name and its parameters.
+     * The parameters of a rule string, parsed as Laravel parses them.
+     *
+     * @return list<string>
+     */
+    private function ruleParameters(string $rule): array
+    {
+        // `in:` has none, which `str_getcsv()` gives as one null.
+        return array_values(array_filter(str_getcsv(explode(':', $rule, 2)[1] ?? '', ',', '"', '\\'), is_string(...)));
+    }
+
+    /**
+     * A rule string from a rule name and its parameters, which are quoted
+     * where {@see self::ruleParameters()} would split them (#322).
      *
      * @param  list<mixed>  $parts
      */
@@ -1478,6 +1578,11 @@ class RequestExtractor
                 ? (string) ($parameter instanceof UnitEnum ? enum_value($parameter) : $parameter)
                 : '',
             $parts,
+        );
+
+        $parameters = array_map(
+            static fn (string $parameter): string => strpbrk($parameter, ',"') === false ? $parameter : '"'.str_replace('"', '""', $parameter).'"',
+            $parameters,
         );
 
         return $parameters === [] ? $name : $name.':'.implode(',', $parameters);
@@ -1558,7 +1663,7 @@ class RequestExtractor
 
     /**
      * Resolve the types of a Rule::anyOf() instance: each inner rule set is
-     * resolved independently, then deduplicated.
+     * resolved independently, then deduplicated. A keyed set is an object.
      *
      * @return list<mixed>
      */
@@ -1567,7 +1672,9 @@ class RequestExtractor
         $types = [];
 
         foreach ((array) new ReflectionProperty($anyOf, 'rules')->getValue($anyOf) as $ruleSet) {
-            $type = $this->resolveType($this->normalizeRules($ruleSet));
+            $type = is_array($ruleSet) && Arr::isAssoc($ruleSet)
+                ? $this->keyedRuleSetType($ruleSet)
+                : $this->resolveType($this->normalizeRules($ruleSet));
             $types[serialize($type)] = $type;
         }
 
@@ -1575,16 +1682,40 @@ class RequestExtractor
     }
 
     /**
+     * The object a keyed rule set of `Rule::anyOf()` validates: its (dotted)
+     * keys are those of the value (#320).
+     *
+     * @param  array<array-key, mixed>  $ruleSet
+     */
+    private function keyedRuleSetType(array $ruleSet): mixed
+    {
+        $root = ['rules' => null, 'children' => []];
+
+        foreach ($ruleSet as $key => $rules) {
+            $node = &$this->treeNode($root, (string) $key);
+            $node['rules'] = $this->normalizeRules($rules);
+            unset($node);
+        }
+
+        $shape = $this->resolveShape($root, 'Rule::anyOf()');
+
+        return isset($shape['children']) ? ['object' => $shape] : $shape['type'];
+    }
+
+    /**
      * Create a FormRequest instance for rule extraction.
      *
-     * We instantiate directly (bypassing the container's afterResolving hooks)
-     * to avoid triggering validation before we even call rules(). We then set
-     * the container manually so that rules() can use container->call() if needed.
+     * `build()` injects the constructor's dependencies (#329) without the
+     * container's afterResolving hooks, which would trigger validation before
+     * we even call rules(). We then set the container manually so that rules()
+     * can use container->call() if needed.
+     *
+     * @param  class-string<FormRequest>  $requestClass
      */
     protected function createRequestInstance(string $requestClass): FormRequest
     {
         /** @var FormRequest $instance */
-        $instance = new $requestClass;
+        $instance = app()->build($requestClass);
         $instance->setContainer(app());
 
         return $instance;
