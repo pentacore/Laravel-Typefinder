@@ -371,7 +371,7 @@ Classes extending `JsonResource`. The type comes from the first of these that ap
 6. **Literal keys** — a `toArray()` declared in the resource itself that returns only literal-key arrays (no spread, helper call or computed key) is typed from those keys. `when*()`, `whenLoaded()`, `mergeWhen()` keys, and keys missing from another `return`, are optional. Values are typed where it is cheap and certain, otherwise `unknown`: scalar literals and casts, `new XResource(…)` / `XResource::make(…)` (`XResource`), `XResource::collection(…)` (`XResource[]`), nested literal arrays, the value of `when($condition, $value)` (with a default, either of the two), and `$this->column` (`User['column']`) when the class docblock says `@mixin User` for a generated model.
 7. Otherwise the resource is skipped with a warning.
 
-`#[TypefinderIgnore]` skips a resource before any of these run.
+`#[TypefinderIgnore]` skips a resource before any of these run. A `JsonApiResource` gets a type only from 1 or 2, as its response is a JSON:API document; without one it is skipped with a warning.
 
 In a documented shape, a key typed as a bare `AnonymousResourceCollection` (or another collection with no generic argument) takes its element from the `XResource::collection(…)` call that builds it in `toArray()`, so `versions?: AnonymousResourceCollection` with `'versions' => VersionResource::collection(…)` is `versions?: VersionResource[]`. `AnonymousResourceCollection<VersionResource>` works too.
 
