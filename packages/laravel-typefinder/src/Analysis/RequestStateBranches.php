@@ -6,6 +6,7 @@ namespace Pentacore\Typefinder\Analysis;
 
 use PhpParser\Node;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\Match_;
 use PhpParser\Node\Expr\MethodCall;
@@ -21,13 +22,14 @@ use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\ElseIf_;
 use PhpParser\Node\Stmt\If_;
+use PhpParser\Node\Stmt\Switch_;
 use PhpParser\NodeFinder;
 use ReflectionClass;
 
 /**
  * Finds the request state a form request's `rules()` branches on: the
  * `$this->…` and `request()` / `auth()` reads in the condition of an `if`,
- * a ternary or a `match`. Typefinder calls `rules()` with no route, user or
+ * a ternary, a `match` or a `switch`, or in a local variable used in one. Typefinder calls `rules()` with no route, user or
  * input, so such a `rules()` is typed from one branch only.
  *
  * A branch that only configures a rule object is left out (#277): one in
@@ -78,8 +80,8 @@ final class RequestStateBranches
             }
         }
 
-        foreach ($finder->find($method->stmts, static fn (Node $node): bool => $node instanceof If_ || $node instanceof ElseIf_ || $node instanceof Ternary || $node instanceof Match_) as $branch) {
-            /** @var If_|ElseIf_|Ternary|Match_ $branch */
+        foreach ($finder->find($method->stmts, static fn (Node $node): bool => $node instanceof If_ || $node instanceof ElseIf_ || $node instanceof Ternary || $node instanceof Match_ || $node instanceof Switch_) as $branch) {
+            /** @var If_|ElseIf_|Ternary|Match_|Switch_ $branch */
             if (isset($configuring[spl_object_id($branch)])) {
                 continue;
             }
@@ -91,13 +93,33 @@ final class RequestStateBranches
                     array_push($conditions, ...($arm->conds ?? []));
                 }
             }
+
+            if ($branch instanceof Switch_) {
+                array_push($conditions, ...array_filter(array_column($branch->cases, 'cond')));
+            }
+        }
+
+        /** @var array<string, list<Expr>> $assigned what each local variable is assigned */
+        $assigned = [];
+
+        /** @var Assign $assign */
+        foreach ($finder->findInstanceOf($method->stmts, Assign::class) as $assign) {
+            if ($assign->var instanceof Variable && is_string($assign->var->name)) {
+                $assigned[$assign->var->name][] = $assign->expr;
+            }
         }
 
         $reads = [];
 
-        foreach ($conditions as $condition) {
-            foreach ($finder->find($condition, self::isStateRead(...)) as $read) {
-                $reads[] = self::describe($read);
+        while (($condition = array_shift($conditions)) !== null) {
+            foreach ($finder->find($condition, static fn (Node $node): bool => ! isset($configuring[spl_object_id($node)])) as $node) {
+                if (self::isStateRead($node)) {
+                    $reads[] = self::describe($node);
+                } elseif ($node instanceof Variable && is_string($node->name) && isset($assigned[$node->name])) {
+                    // Once per variable, so one assigned from itself ends (#324).
+                    array_push($conditions, ...$assigned[$node->name]);
+                    unset($assigned[$node->name]);
+                }
             }
         }
 
