@@ -8,11 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Resources\Attributes\Collects;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Resources\Json\ResourceCollection;
-<<<<<<< HEAD
-use Pentacore\Typefinder\Analysis\DriftComparer;
-=======
 use Illuminate\Http\Resources\JsonApi\JsonApiResource;
->>>>>>> origin/master
+use Pentacore\Typefinder\Analysis\DriftComparer;
 use Pentacore\Typefinder\Attributes\TypefinderIgnore;
 use Pentacore\Typefinder\Attributes\TypefinderResource;
 use Pentacore\Typefinder\Resolvers\BareClassNames;
@@ -20,14 +17,11 @@ use Pentacore\Typefinder\Resolvers\LiteralShapeResolver;
 use Pentacore\Typefinder\Resolvers\PhpDocShapeResolver;
 use Pentacore\Typefinder\Support\ClassDiscovery;
 use Pentacore\Typefinder\Support\GeneratedClasses;
-<<<<<<< HEAD
+use Pentacore\Typefinder\Support\ResourceList;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\Return_;
-=======
-use Pentacore\Typefinder\Support\ResourceList;
->>>>>>> origin/master
 use ReflectionAttribute;
 use ReflectionClass;
 use RuntimeException;
