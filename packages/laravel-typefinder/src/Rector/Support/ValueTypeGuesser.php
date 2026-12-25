@@ -93,7 +93,9 @@ final readonly class ValueTypeGuesser
 
         $classes = $type->getObjectClassNames();
 
-        if (count($classes) === 1 && is_a($classes[0], Collection::class, true)) {
+        // A collection with other keys than integers is a JSON object (#356).
+        if (count($classes) === 1 && is_a($classes[0], Collection::class, true)
+            && $type->getTemplateType(Collection::class, 'TKey')->isInteger()->yes()) {
             return $this->element($type->getTemplateType(Collection::class, 'TValue'));
         }
 
