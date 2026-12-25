@@ -178,7 +178,7 @@ trait RendersResources
             case 'array':
                 $element = $render($node['of']);
 
-                return ($this->hasTopLevelOperator($element) ? "({$element})" : $element).'[]';
+                return self::arrayOf($element);
             case 'record':
                 // `array<K, V>` does not promise every key of a narrowed K.
                 return isset($node['key'])
@@ -192,7 +192,7 @@ trait RendersResources
                         return $text;
                     }
 
-                    return ($this->hasTopLevelOperator($text) ? "({$text})" : $text).'?';
+                    return (self::hasTopLevelOperator($text) ? "({$text})" : $text).'?';
                 }, $node['items'])).']';
             case 'union':
                 $members = [];
@@ -205,7 +205,7 @@ trait RendersResources
                 return implode(' & ', array_map(function (array $member) use ($render): string {
                     $text = $render($member);
 
-                    return $this->hasTopLevelOperator($text, '|') ? "({$text})" : $text;
+                    return self::hasTopLevelOperator($text, '|') ? "({$text})" : $text;
                 }, $node['of']));
             case 'object':
                 $parts = array_map(
@@ -320,9 +320,9 @@ trait RendersResources
     }
 
     /**
-     * Whether rendered TS contains ` | ` / ` & ` outside any brackets or quotes.
+     * Whether a TS type contains `|` / `&`, or is a function type, outside any brackets or quotes.
      */
-    private function hasTopLevelOperator(string $text, string $operators = '|&'): bool
+    private static function hasTopLevelOperator(string $text, string $operators = '|&'): bool
     {
         $depth = 0;
         $quote = null;
@@ -341,13 +341,19 @@ trait RendersResources
                 continue;
             }
 
-            if ($char === "'") {
+            if ($char === "'" || $char === '"') {
                 $quote = $char;
+            } elseif ($char === '=' && ($text[$i + 1] ?? '') === '>') {
+                if ($depth === 0) {
+                    return true;
+                }
+
+                $i++;
             } elseif (str_contains('{[(<', $char)) {
                 $depth++;
             } elseif (str_contains('}])>', $char)) {
                 $depth--;
-            } elseif ($depth === 0 && str_contains($operators, $char) && ($text[$i - 1] ?? '') === ' ' && ($text[$i + 1] ?? '') === ' ') {
+            } elseif ($depth === 0 && str_contains($operators, $char)) {
                 return true;
             }
         }
