@@ -1,3 +1,9 @@
+## [8.9.1](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.0...v8.9.1) (2026-12-25)
+
+### Bug Fixes
+
+* read the container of a nullable [@var](https://github.com/var) on an array rule with .* children ([#296](https://github.com/pentacore/Laravel-Typefinder/issues/296)) ([a9a4b9d](https://github.com/pentacore/Laravel-Typefinder/commit/a9a4b9d0195e330f1982d7f802503661c960114d))
+
 ## [8.9.0](https://github.com/pentacore/Laravel-Typefinder/compare/v8.8.1...v8.9.0) (2026-12-25)
 
 ### Features
