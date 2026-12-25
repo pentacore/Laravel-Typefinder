@@ -8,6 +8,7 @@ use BackedEnum;
 use ErrorException;
 use Illuminate\Contracts\Validation\ParameterizedRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ConditionalRules;
 use Illuminate\Validation\NestedRules;
@@ -1396,7 +1397,21 @@ class RequestExtractor
      */
     protected function isNullable(array $rules): bool
     {
-        return array_any($this->variants($rules), static fn (array $variant): bool => in_array('nullable', $variant, true));
+        return array_any($this->variants($rules), fn (array $variant): bool => in_array('nullable', $variant, true)
+            // `Rule::anyOf()` gets the null, unless `required` stops it first (#321).
+            || ! in_array('required', $variant, true) && array_any($variant, $this->acceptsNull(...)));
+    }
+
+    /**
+     * Whether a rule is a `Rule::anyOf()` with a rule set that lets null through.
+     */
+    private function acceptsNull(mixed $rule): bool
+    {
+        return class_exists(AnyOf::class) && $rule instanceof AnyOf && array_any(
+            (array) new ReflectionProperty($rule, 'rules')->getValue($rule),
+            // A keyed set has the rules of the value's keys, not of the value.
+            fn (mixed $ruleSet): bool => (! is_array($ruleSet) || ! Arr::isAssoc($ruleSet)) && $this->isNullable($this->normalizeRules($ruleSet)),
+        );
     }
 
     /**
