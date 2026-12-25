@@ -7,6 +7,9 @@ namespace Pentacore\Typefinder\Extractors;
 use BackedEnum;
 use Closure;
 use DateTimeInterface;
+use Illuminate\Contracts\Database\Eloquent\Castable;
+use Illuminate\Contracts\Database\Eloquent\CastsAttributes;
+use Illuminate\Contracts\Database\Eloquent\CastsInboundAttributes;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -118,7 +121,7 @@ class ModelExtractor
             'columns' => $readColumns,
             'relationships' => $relationships,
             // Appended attributes are read-only: computed before they join the columns.
-            'assignable_columns' => $this->filterAssignable($model, $columns),
+            'assignable_columns' => [...$this->filterAssignable($model, $columns), ...$this->unstoredFillable($model, $columns, $modelClass)],
         ];
     }
 
@@ -182,7 +185,7 @@ class ModelExtractor
         $contractServerFilled = $this->getContractServerFilled($model);
         // What a new model starts with: the defaults in its `$attributes`.
         $modelDefaults = $model->getAttributes();
-        $propertyDocs = ($this->propertyDocReader ??= new ModelPropertyDocReader)->read(new ReflectionClass($model));
+        $propertyDocs = $this->propertyDocs($model);
         $columns = [];
 
         foreach ($schemaColumns as $schemaColumn) {
@@ -219,25 +222,7 @@ class ModelExtractor
 
             // Priority 2: Cast resolution
             if (isset($casts[$name])) {
-                $castType = $this->castTypeResolver->resolveOrNull($casts[$name]);
-                if ($castType === null) {
-                    $castType = 'unknown';
-                    if ($this->onWarn !== null) {
-                        ($this->onWarn)(sprintf(
-                            "%s.%s: cast '%s' has no TypeScript mapping — emitted as `unknown`. Add #[TypefinderCast] to the cast class, register it with Typefinder::registerCast(), or map it in typefinder.casts.type_map.",
-                            $modelClass ?? $model::class,
-                            $name,
-                            $casts[$name],
-                        ));
-                    }
-                }
-
-                // A cast that only says "array" or "JSON" defers to the
-                // column's class-level `@property` type.
-                if (is_string($castType) && in_array($castType, self::LOOSE_CAST_TYPES, true) && isset($propertyDocs[$name])) {
-                    $castType = ['phpdoc' => $propertyDocs[$name]];
-                }
-
+                $castType = $this->castType($modelClass ?? $model::class, $name, $casts[$name], $propertyDocs);
                 $columns[] = ['type' => $castType] + $base;
 
                 continue;
@@ -258,6 +243,133 @@ class ModelExtractor
         }
 
         return $columns;
+    }
+
+    /**
+     * The types of the model's class-level `@property` tags, by property.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function propertyDocs(Model $model): array
+    {
+        return ($this->propertyDocReader ??= new ModelPropertyDocReader)->read(new ReflectionClass($model));
+    }
+
+    /**
+     * The type a cast gives an attribute; `unknown`, with a warning, when the
+     * cast has no mapping.
+     *
+     * @param  array<string, array<string, mixed>>  $propertyDocs
+     * @return string|array<string, mixed>
+     */
+    private function castType(string $modelClass, string $name, string $cast, array $propertyDocs): string|array
+    {
+        $type = $this->castTypeResolver->resolveOrNull($cast);
+        if ($type === null) {
+            $type = 'unknown';
+            $this->warn(sprintf(
+                "%s.%s: cast '%s' has no TypeScript mapping — emitted as `unknown`. Add #[TypefinderCast] to the cast class, register it with Typefinder::registerCast(), or map it in typefinder.casts.type_map.",
+                $modelClass,
+                $name,
+                $cast,
+            ));
+        }
+
+        // A cast that only says "array" or "JSON" defers to the
+        // attribute's class-level `@property` type.
+        return is_string($type) && in_array($type, self::LOOSE_CAST_TYPES, true) && isset($propertyDocs[$name])
+            ? ['phpdoc' => $propertyDocs[$name]]
+            : $type;
+    }
+
+    /**
+     * The fillable attributes that are no column of the table but that the
+     * model can still write, for the write shapes (#302): a class cast (a
+     * value object stored in several columns) or a mutator writes other
+     * columns, or an override declares the attribute. Any other fillable
+     * name that is no column is left out, with a warning.
+     *
+     * @param  list<array<string, mixed>>  $columns  every assignable column
+     * @return list<array<string, mixed>>
+     */
+    private function unstoredFillable(Model $model, array $columns, string $modelClass): array
+    {
+        // Without columns the table is missing, which has its own warning.
+        if ($columns === [] || ! $this->respectsMassAssignment($model) || ! config('typefinder.models.emit_write_shapes', true)) {
+            return [];
+        }
+
+        $casts = $model->getCasts();
+        $overrides = $this->getTypeOverrides($model);
+        $propertyDocs = $this->propertyDocs($model);
+        $known = [...array_column($columns, 'name'), ...$this->getContractServerFilled($model)];
+        $attributes = [];
+
+        foreach (array_unique($model->getFillable()) as $name) {
+            // `meta->key` is a path into a JSON column.
+            if (in_array($name, $known, true) || str_contains($name, '->')) {
+                continue;
+            }
+
+            $hasClassCast = isset($casts[$name]) && $this->isClassCast($casts[$name]);
+
+            if (isset($overrides[$name])) {
+                $type = $overrides[$name];
+            } elseif ($hasClassCast) {
+                $type = $this->castType($modelClass, $name, $casts[$name], $propertyDocs);
+            } elseif ($this->hasMutator($model, $name)) {
+                $type = isset($propertyDocs[$name]) ? ['phpdoc' => $propertyDocs[$name]] : 'unknown';
+                if ($type === 'unknown') {
+                    $this->warn(sprintf(
+                        '%s.%s: fillable through a mutator that does not say its type — emitted as `unknown` in the write types. Add a class-level @property tag or a #[TypefinderOverrides] entry.',
+                        $modelClass,
+                        $name,
+                    ));
+                }
+            } else {
+                $this->warn(sprintf(
+                    '%s.%s: fillable, but no column of "%s", and no class cast or mutator writes it — left out of the write types. Remove it from the fillable attributes, or declare its type with #[TypefinderOverrides].',
+                    $modelClass,
+                    $name,
+                    $model->getTable(),
+                ));
+
+                continue;
+            }
+
+            $attributes[] = [
+                'type' => $type,
+                'name' => $name,
+                'nullable' => false,
+                'is_primary' => false,
+                'is_server_filled' => false,
+                'has_default' => false,
+            ];
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * Whether a cast is a class that can write other columns than its own.
+     */
+    private function isClassCast(string $cast): bool
+    {
+        $class = explode(':', $cast, 2)[0];
+
+        return is_subclass_of($class, CastsAttributes::class)
+            || is_subclass_of($class, CastsInboundAttributes::class)
+            || is_subclass_of($class, Castable::class);
+    }
+
+    private function hasMutator(Model $model, string $name): bool
+    {
+        try {
+            return $model->hasSetMutator($name) || $model->hasAttributeSetMutator($name);
+        } catch (Throwable) {
+            // The Attribute method cannot run on a blank model.
+            return false;
+        }
     }
 
     /**
@@ -566,23 +678,24 @@ class ModelExtractor
     }
 
     /**
+     * Whether the write shapes follow `$fillable` / `$guarded`.
+     */
+    private function respectsMassAssignment(Model $model): bool
+    {
+        $attrs = new ReflectionClass($model)
+            ->getAttributes(TypefinderWriteShape::class, ReflectionAttribute::IS_INSTANCEOF);
+        $override = $attrs === [] ? null : $attrs[0]->newInstance()->respectMassAssignment;
+
+        return $override ?? (bool) config('typefinder.models.respect_mass_assignment', true);
+    }
+
+    /**
      * @param  list<array>  $columns
      * @return list<array>
      */
     protected function filterAssignable(Model $model, array $columns): array
     {
-        $respect = (bool) config('typefinder.models.respect_mass_assignment', true);
-
-        $attrs = new ReflectionClass($model)
-            ->getAttributes(TypefinderWriteShape::class, ReflectionAttribute::IS_INSTANCEOF);
-        if ($attrs !== []) {
-            $override = $attrs[0]->newInstance()->respectMassAssignment;
-            if ($override !== null) {
-                $respect = $override;
-            }
-        }
-
-        if (! $respect) {
+        if (! $this->respectsMassAssignment($model)) {
             return $columns;
         }
 
