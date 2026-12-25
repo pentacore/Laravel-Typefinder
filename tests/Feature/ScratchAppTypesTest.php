@@ -301,7 +301,7 @@ final class ScratchAppTypesTest extends ScratchAppTestCase
             export type WhenResource = {
               a: string | number;
               b: boolean | null;
-              c: number | string;
+              c: number | string | null;
               d: string;
               e: unknown;
               f?: string;
