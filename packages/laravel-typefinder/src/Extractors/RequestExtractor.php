@@ -215,6 +215,9 @@ class RequestExtractor
     public function extract(string $requestClass): array
     {
         $this->warnings = [];
+        // One extractor reads every request of a run (#325).
+        $this->varTypes = [];
+        $this->declaredContainers = [];
         $reflectionClass = new ReflectionClass($requestClass);
         $formRequest = $this->createRequestInstance($requestClass);
 
