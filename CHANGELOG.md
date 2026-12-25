@@ -1,3 +1,10 @@
+## [8.9.9](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.8...v8.9.9) (2026-12-25)
+
+### Bug Fixes
+
+* correct the Laravel Boost guideline and bring the docs up to date ([#416](https://github.com/pentacore/Laravel-Typefinder/issues/416)) ([bea702f](https://github.com/pentacore/Laravel-Typefinder/commit/bea702fca284390126b1226ca062dafe93d98150))
+* type a resource prop with AddTypefinderPageRector ([#417](https://github.com/pentacore/Laravel-Typefinder/issues/417)) ([95e9063](https://github.com/pentacore/Laravel-Typefinder/commit/95e9063ad80f8f30343ca7d55e2db689f9400e86))
+
 ## [8.9.8](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.7...v8.9.8) (2026-12-25)
 
 ### Bug Fixes
