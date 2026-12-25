@@ -1376,7 +1376,7 @@ class RequestExtractor
             return ['arrayOf' => $itemType];
         }
 
-        return (str_contains($itemType, ' | ') ? '('.$itemType.')' : $itemType).'[]';
+        return TypeScriptRenderer::arrayOf($itemType);
     }
 
     /**
