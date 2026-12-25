@@ -8,13 +8,14 @@ use BackedEnum;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Http\Resources\Json\ResourceCollection;
+use Illuminate\Http\Resources\JsonApi\JsonApiResource;
 use Illuminate\Support\Collection;
 use Pentacore\Typefinder\Analysis\ReturnedArrayReader;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\Closure as ClosureExpr;
-use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
@@ -23,6 +24,7 @@ use PHPStan\Type\FloatType;
 use PHPStan\Type\IntegerType;
 use PHPStan\Type\Type;
 use PHPStan\Type\TypeCombinator;
+use ReflectionClass;
 
 /**
  * Guesses the {@see ValueType} of a prop or resource value from the type
@@ -31,8 +33,10 @@ use PHPStan\Type\TypeCombinator;
  *
  * Closures are what they return (Inertia and resources call them), and so
  * are the Inertia prop wrappers (`Inertia::optional(fn () => …)`). A
- * `JsonResource` is unknown: Inertia sends it wrapped in `data`, which a
- * page prop cannot yet declare (#241).
+ * `JsonResource` is unknown unless `$resources` is on, for a page prop, which
+ * Typefinder types in its `data` wrapper (#417). One whose type depends on
+ * more than its class stays unknown: a collection (it may be paginated), a
+ * list of resources and a `JsonApiResource`.
  */
 final readonly class ValueTypeGuesser
 {
@@ -41,18 +45,17 @@ final readonly class ValueTypeGuesser
     /** Inertia's prop wrappers, whose first argument is the value (lower case). */
     private const array WRAPPERS = ['optional', 'lazy', 'defer', 'always', 'merge', 'deepmerge', 'once'];
 
-    /** @param  Closure(Expr): Type  $typeOf  PHPStan's type of an expression in its scope */
-    public function __construct(private Closure $typeOf) {}
+    /**
+     * @param  Closure(Expr): Type  $typeOf  PHPStan's type of an expression in its scope
+     * @param  bool  $resources  whether a single resource is its class
+     */
+    public function __construct(private Closure $typeOf, private bool $resources = false) {}
 
     public function guess(Expr $value): ValueType
     {
         $value = $this->unwrap($value);
 
-        if (! $value instanceof Expr || $this->isResource($value)) {
-            return ValueType::unknown();
-        }
-
-        return $this->fromType(($this->typeOf)($value));
+        return $value instanceof Expr ? $this->fromType(($this->typeOf)($value)) : ValueType::unknown();
     }
 
     public function fromType(Type $type): ValueType
@@ -106,10 +109,10 @@ final readonly class ValueTypeGuesser
     {
         $element = $this->nonNull($type);
 
-        return $element->list || $element->nullable ? ValueType::unknown() : $element->asList();
+        return $element->list || $element->nullable || is_a($element->name, JsonResource::class, true) ? ValueType::unknown() : $element->asList();
     }
 
-    /** @return ?class-string an Eloquent model or backed enum, the classes Typefinder emits a type for */
+    /** @return ?class-string an Eloquent model, backed enum or, with `$resources`, resource: the classes Typefinder emits a type for */
     private function generatedClass(Type $type): ?string
     {
         $classes = $type->getObjectClassNames();
@@ -120,7 +123,7 @@ final readonly class ValueTypeGuesser
 
         $class = $classes[0];
 
-        return class_exists($class) && (is_subclass_of($class, Model::class) || is_subclass_of($class, BackedEnum::class))
+        return class_exists($class) && (is_subclass_of($class, Model::class) || is_subclass_of($class, BackedEnum::class) || ($this->resources && $this->isSingleResource($class)))
             ? $class
             : null;
     }
@@ -167,13 +170,12 @@ final readonly class ValueTypeGuesser
         }
     }
 
-    private function isResource(Expr $value): bool
+    /** @param  class-string  $class */
+    private function isSingleResource(string $class): bool
     {
-        $class = match (true) {
-            $value instanceof StaticCall, $value instanceof New_ => $value->class,
-            default => null,
-        };
-
-        return $class instanceof Name && is_a($class->toString(), JsonResource::class, true);
+        return is_subclass_of($class, JsonResource::class)
+            && ! is_a($class, ResourceCollection::class, true)
+            && ! is_a($class, JsonApiResource::class, true)
+            && ! new ReflectionClass($class)->isAbstract();
     }
 }

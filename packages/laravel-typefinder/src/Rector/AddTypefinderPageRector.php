@@ -38,7 +38,8 @@ use Symplify\RuleDocGenerator\ValueObject\RuleDefinition;
  * come from the literal keys, as the page drift check reads them; a prop is
  * optional when it is wrapped (`Inertia::optional()`, `defer()`, `lazy()`)
  * or missing from some render of the component. Types are guessed where
- * PHPStan is sure (scalars, models, enums, lists of them) and `unknown`
+ * PHPStan is sure (scalars, models, enums, lists of them, single
+ * resources) and `unknown`
  * otherwise, for you to fill in.
  *
  * Skipped: actions that already have a `#[TypefinderPage]`, classes and
@@ -135,7 +136,7 @@ final class AddTypefinderPageRector extends AbstractRector
             return null;
         }
 
-        $guesser = new ValueTypeGuesser($this->getType(...));
+        $guesser = new ValueTypeGuesser($this->getType(...), resources: true);
         /** @var array<string, ?ValueType> $types */
         $types = [];
         /** @var array<string, int> $seen key => number of renders that pass it */
