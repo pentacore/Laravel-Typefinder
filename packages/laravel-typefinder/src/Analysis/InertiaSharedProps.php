@@ -41,7 +41,7 @@ final class InertiaSharedProps
     private const string MIDDLEWARE = 'Inertia\\Middleware';
 
     /** The methods whose keys the middleware shares (#357). */
-    private const array METHODS = ['share', 'shareOnce'];
+    public const array METHODS = ['share', 'shareOnce'];
 
     /** In precedence order (PHPStan's own). */
     private const array RETURN_TAGS = ['@phpstan-return', '@psalm-return', '@return'];
@@ -328,6 +328,12 @@ final class InertiaSharedProps
         }
 
         return $found;
+    }
+
+    /** Whether a class is Inertia's middleware or extends it, by its source. */
+    public static function isMiddleware(string $class): bool
+    {
+        return self::lineage($class, []) !== null;
     }
 
     /**
