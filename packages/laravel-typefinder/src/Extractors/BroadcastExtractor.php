@@ -101,7 +101,7 @@ class BroadcastExtractor
         $instance = $this->cheapInstance($reflectionClass);
 
         $broadcastName = $attribute?->as
-            ?? $this->broadcastAs($instance)
+            ?? $this->broadcastName($instance, $reflectionClass)
             ?? $reflectionClass->getShortName();
 
         $declared = $attribute instanceof TypefinderBroadcast ? $this->declaredChannels($attribute, $eventClass) : [];
@@ -361,6 +361,38 @@ class BroadcastExtractor
             fn (array $channel): array => ['type' => $channel['type'], 'name' => strtr($channel['name'], $this->intSentinels)],
             $channels,
         );
+    }
+
+    /**
+     * The name `broadcastAs()` gives, with a property it reads as `{name}`
+     * like in a channel (#351).
+     *
+     * @param  ReflectionClass<object>  $reflectionClass
+     */
+    private function broadcastName(object $instance, ReflectionClass $reflectionClass): ?string
+    {
+        if (! $reflectionClass->hasMethod('broadcastAs')) {
+            return null;
+        }
+
+        $name = $this->broadcastAs($instance);
+
+        if ($name === null) {
+            $prefilled = $this->cheapInstance($reflectionClass);
+            $this->prefillUninitializedProperties($prefilled, $reflectionClass);
+            $name = $this->broadcastAs($prefilled);
+        }
+
+        if ($name === null) {
+            $this->warnings[] = sprintf(
+                '%s: broadcastAs() cannot be evaluated without the constructor, so the event is listed under its class name. Declare the name with #[TypefinderBroadcast(as: …)].',
+                $reflectionClass->getName(),
+            );
+
+            return null;
+        }
+
+        return strtr($name, $this->intSentinels);
     }
 
     /**
