@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Resources\Attributes\Collects;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Resources\Json\ResourceCollection;
+use Pentacore\Typefinder\Analysis\DriftComparer;
 use Pentacore\Typefinder\Attributes\TypefinderIgnore;
 use Pentacore\Typefinder\Attributes\TypefinderResource;
 use Pentacore\Typefinder\Resolvers\BareClassNames;
@@ -15,6 +16,10 @@ use Pentacore\Typefinder\Resolvers\LiteralShapeResolver;
 use Pentacore\Typefinder\Resolvers\PhpDocShapeResolver;
 use Pentacore\Typefinder\Support\ClassDiscovery;
 use Pentacore\Typefinder\Support\GeneratedClasses;
+use PhpParser\Node\Expr\StaticCall;
+use PhpParser\Node\Identifier;
+use PhpParser\Node\Name;
+use PhpParser\Node\Stmt\Return_;
 use ReflectionAttribute;
 use ReflectionClass;
 use RuntimeException;
@@ -243,7 +248,7 @@ class ResourceExtractor
      * The resource a `ResourceCollection` subclass maps its items to, found
      * the way Laravel's `collects()` does: `#[Collects]`, then `$collects`,
      * then `XCollection` → `X` or `XResource` in the same namespace. Null when
-     * it is not a collection, overrides `toArray()` or `collects()` (its own
+     * it is not a collection, has a `toArray()` or `collects()` of its own (its
      * items are then not the collected resource's), or collects no resource.
      *
      * @param  ReflectionClass<object>  $class
@@ -252,7 +257,7 @@ class ResourceExtractor
     private function collectedResource(ReflectionClass $class): ?string
     {
         if (! $class->isSubclassOf(ResourceCollection::class)
-            || $class->getMethod('toArray')->getDeclaringClass()->getName() !== ResourceCollection::class
+            || ! $this->keepsToArray($class)
             || $class->getMethod('collects')->getDeclaringClass()->isSubclassOf(ResourceCollection::class)) {
             return null;
         }
@@ -282,6 +287,36 @@ class ResourceExtractor
         }
 
         return null;
+    }
+
+    /**
+     * Whether a collection's `toArray()` is Laravel's, or one that only
+     * returns it, as `make:resource --collection` writes it (#339).
+     *
+     * @param  ReflectionClass<covariant object>  $collection
+     */
+    private function keepsToArray(ReflectionClass $collection): bool
+    {
+        while ($collection instanceof ReflectionClass) {
+            $class = $collection->getMethod('toArray')->getDeclaringClass();
+
+            if ($class->getName() === ResourceCollection::class) {
+                return true;
+            }
+
+            $statements = DriftComparer::methodNode($class->getName(), 'toArray')->stmts ?? [];
+            $returned = count($statements) === 1 && $statements[0] instanceof Return_ ? $statements[0]->expr : null;
+
+            if (! $returned instanceof StaticCall
+                || ! $returned->class instanceof Name || $returned->class->toLowerString() !== 'parent'
+                || ! $returned->name instanceof Identifier || $returned->name->toLowerString() !== 'toarray') {
+                return false;
+            }
+
+            $collection = $class->getParentClass();
+        }
+
+        return false;
     }
 
     protected function getAttribute(ReflectionClass $reflectionClass): ?TypefinderResource
