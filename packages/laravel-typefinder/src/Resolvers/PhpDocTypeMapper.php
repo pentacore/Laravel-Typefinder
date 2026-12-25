@@ -61,6 +61,9 @@ final class PhpDocTypeMapper
 
     private const array UNSUPPORTED_KEYWORDS = ['void', 'never', 'callable', 'closure', 'resource'];
 
+    /** Keywords that PHP does not reserve, so a class may have the name (#342). */
+    private const array CLASS_KEYWORDS = ['resource', 'integer', 'double', 'boolean', 'numeric', 'scalar'];
+
     /** Keywords with a fixed TypeScript type. */
     private const array SIMPLE_KEYWORDS = [
         'float' => 'number',
@@ -170,7 +173,7 @@ final class PhpDocTypeMapper
      */
     private function mapIdentifier(IdentifierTypeNode $type, PhpDocScope $scope, string $fieldPath): array
     {
-        $keyword = $this->keyword($type->name);
+        $keyword = $this->keyword($type->name, $scope);
 
         if ($keyword !== null) {
             return match ($keyword) {
@@ -224,6 +227,11 @@ final class PhpDocTypeMapper
             return $this->ts('string');
         }
 
+        // Before the collections: a ResourceCollection class is both (#336).
+        if (is_a($fqcn, JsonResource::class, true) && ($fqcn === $scope->selfFqcn || $this->classes->isResource($fqcn))) {
+            return $this->leaf('resource', $fqcn);
+        }
+
         if ($this->isCollection($fqcn)) {
             $element = $this->collectionElement instanceof Closure ? ($this->collectionElement)($fieldPath) : null;
 
@@ -234,10 +242,6 @@ final class PhpDocTypeMapper
             $this->warn($type, $scope, $fieldPath, 'unknown[]');
 
             return ['kind' => 'array', 'of' => $this->ts('unknown')];
-        }
-
-        if (is_a($fqcn, JsonResource::class, true) && ($fqcn === $scope->selfFqcn || $this->classes->isResource($fqcn))) {
-            return $this->leaf('resource', $fqcn);
         }
 
         if (is_a($fqcn, Model::class, true) && $this->classes->isModel($fqcn)) {
@@ -307,7 +311,7 @@ final class PhpDocTypeMapper
     {
         [$arg, $argScope] = $this->expandAliasOnce($arg, $scope);
 
-        if ($base === 'value-of' && $arg instanceof IdentifierTypeNode && $this->keyword($arg->name) === null) {
+        if ($base === 'value-of' && $arg instanceof IdentifierTypeNode && $this->keyword($arg->name, $scope) === null) {
             $fqcn = $this->resolveClass($arg->name, $argScope);
 
             if ($fqcn !== null && is_a($fqcn, BackedEnum::class, true) && $this->classes->isEnum($fqcn)) {
@@ -382,7 +386,7 @@ final class PhpDocTypeMapper
         }
 
         // A key narrower than `string` (an enum's values, a literal union) is kept (#236).
-        if (! $this->isStringKey($args[0])) {
+        if (! $this->isStringKey($args[0], $scope)) {
             $key = $this->mapType($args[0], $scope, $fieldPath);
 
             if ($this->isLiteralKey($key)) {
@@ -412,7 +416,7 @@ final class PhpDocTypeMapper
     /**
      * A key that is any string: `string`, a `*-string` keyword or a `class-string<…>`.
      */
-    private function isStringKey(TypeNode $key): bool
+    private function isStringKey(TypeNode $key, PhpDocScope $scope): bool
     {
         $name = match (true) {
             $key instanceof IdentifierTypeNode => $key->name,
@@ -420,7 +424,7 @@ final class PhpDocTypeMapper
             default => null,
         };
 
-        return $name !== null && $this->keyword($name) === 'string';
+        return $name !== null && $this->keyword($name, $scope) === 'string';
     }
 
     /**
@@ -491,7 +495,7 @@ final class PhpDocTypeMapper
         $remaining = array_values(array_filter(
             $type->types,
             fn (TypeNode $member): bool => ! $member instanceof IdentifierTypeNode
-                || $this->keyword($member->name) !== null
+                || $this->keyword($member->name, $scope) !== null
                 || $this->resolveClass($member->name, $scope) !== MissingValue::class,
         ));
 
@@ -539,11 +543,16 @@ final class PhpDocTypeMapper
     /**
      * The single source of keyword knowledge: the TypeScript text a bare
      * PHPDoc keyword maps to (or a KEYWORD_* marker), or null when the
-     * identifier is not a keyword and so names a class or alias.
+     * identifier is not a keyword and so names a class or alias. A name PHP
+     * allows for a class, written like one, is the class when there is one.
      */
-    private function keyword(string $name): ?string
+    private function keyword(string $name, PhpDocScope $scope): ?string
     {
         $keyword = strtolower($name);
+
+        if ($name !== $keyword && in_array($keyword, self::CLASS_KEYWORDS, true) && $this->resolveClass($name, $scope) !== null) {
+            return null;
+        }
 
         return match (true) {
             isset(self::SIMPLE_KEYWORDS[$keyword]) => self::SIMPLE_KEYWORDS[$keyword],

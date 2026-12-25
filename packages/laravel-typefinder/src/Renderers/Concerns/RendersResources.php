@@ -87,6 +87,15 @@ trait RendersResources
         )));
         $extend = $shape['extend'];
 
+        // An extended key takes the place of the model's: `Post & { id: string }`
+        // would make a numeric `id` never (#335).
+        $modelKeys = array_map(strval(...), [
+            ...array_column($modelExtraction['columns'] ?? [], 'name'),
+            ...array_column($modelExtraction['relationships'] ?? [], 'name'),
+        ]);
+        $extended = array_map(static fn (int|string $key): string => (string) preg_replace('/\?$/', '', (string) $key), array_keys($extend));
+        $omit = array_values(array_unique([...$omit, ...array_intersect($extended, $modelKeys)]));
+
         if ($modelShort === 'unknown') {
             $body .= $extend === [] ? 'unknown' : 'Record<string, unknown>';
         } elseif ($omit !== []) {
@@ -178,7 +187,7 @@ trait RendersResources
             case 'array':
                 $element = $render($node['of']);
 
-                return ($this->hasTopLevelOperator($element) ? "({$element})" : $element).'[]';
+                return self::arrayOf($element);
             case 'record':
                 // `array<K, V>` does not promise every key of a narrowed K.
                 return isset($node['key'])
@@ -192,20 +201,25 @@ trait RendersResources
                         return $text;
                     }
 
-                    return ($this->hasTopLevelOperator($text) ? "({$text})" : $text).'?';
+                    return (self::hasTopLevelOperator($text) ? "({$text})" : $text).'?';
                 }, $node['items'])).']';
             case 'union':
                 $members = [];
+                $empty = [];
                 foreach ($this->flattenUnion($node) as $member) {
-                    $members[] = $render($member);
+                    if ($member['kind'] !== 'emptyRelation') {
+                        $members[] = $render($member);
+                    } elseif ($this->mayBeEmpty($member, $allModels)) {
+                        $empty = ['null'];
+                    }
                 }
 
-                return implode(' | ', array_values(array_unique($members)));
+                return implode(' | ', array_values(array_unique([...array_diff($members, $empty), ...$empty])));
             case 'intersection':
                 return implode(' & ', array_map(function (array $member) use ($render): string {
                     $text = $render($member);
 
-                    return $this->hasTopLevelOperator($text, '|') ? "({$text})" : $text;
+                    return self::hasTopLevelOperator($text, '|') ? "({$text})" : $text;
                 }, $node['of']));
             case 'object':
                 $parts = array_map(
@@ -220,6 +234,24 @@ trait RendersResources
             default:
                 return 'unknown';
         }
+    }
+
+    /**
+     * Whether a relation read by a resource can be loaded and empty: one to
+     * a single model, by the model's own type (#337).
+     *
+     * @param  array<string, mixed>  $node  an `emptyRelation` node
+     * @param  list<array>  $allModels
+     */
+    private function mayBeEmpty(array $node, array $allModels): bool
+    {
+        $model = array_find($allModels, static fn (array $model): bool => $model['fqcn'] === $node['fqcn']);
+        $relation = array_find(
+            $model['relationships'] ?? [],
+            static fn (array $relation): bool => ($relation['method'] ?? $relation['name']) === $node['name'],
+        );
+
+        return $relation === null ? $node['assumed'] : in_array($relation['type'], ['one', 'belongsTo', 'morphTo'], true);
     }
 
     /**
@@ -320,9 +352,9 @@ trait RendersResources
     }
 
     /**
-     * Whether rendered TS contains ` | ` / ` & ` outside any brackets or quotes.
+     * Whether a TS type contains `|` / `&`, or is a function type, outside any brackets or quotes.
      */
-    private function hasTopLevelOperator(string $text, string $operators = '|&'): bool
+    private static function hasTopLevelOperator(string $text, string $operators = '|&'): bool
     {
         $depth = 0;
         $quote = null;
@@ -341,13 +373,19 @@ trait RendersResources
                 continue;
             }
 
-            if ($char === "'") {
+            if ($char === "'" || $char === '"') {
                 $quote = $char;
+            } elseif ($char === '=' && ($text[$i + 1] ?? '') === '>') {
+                if ($depth === 0) {
+                    return true;
+                }
+
+                $i++;
             } elseif (str_contains('{[(<', $char)) {
                 $depth++;
             } elseif (str_contains('}])>', $char)) {
                 $depth--;
-            } elseif ($depth === 0 && str_contains($operators, $char) && ($text[$i - 1] ?? '') === ' ' && ($text[$i + 1] ?? '') === ' ') {
+            } elseif ($depth === 0 && str_contains($operators, $char)) {
                 return true;
             }
         }

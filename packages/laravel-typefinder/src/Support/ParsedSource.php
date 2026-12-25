@@ -31,7 +31,7 @@ final class ParsedSource
     private static array $cache = [];
 
     /**
-     * @param  array<string, array{context: NameContext, doc: ?string, parent: ?string, methods: array<string, ClassMethod>}>  $classes
+     * @param  array<string, array{context: NameContext, doc: ?string, parent: ?string, abstract: bool, methods: array<string, ClassMethod>}>  $classes
      * @param  list<string>  $referenced
      */
     private function __construct(
@@ -79,6 +79,11 @@ final class ParsedSource
     public function parentName(string $classFqcn): ?string
     {
         return $this->classes[$classFqcn]['parent'] ?? null;
+    }
+
+    public function isAbstract(string $classFqcn): bool
+    {
+        return $this->classes[$classFqcn]['abstract'] ?? false;
     }
 
     public function methodDoc(string $classFqcn, string $method): ?string
@@ -134,7 +139,7 @@ final class ParsedSource
         $nameResolver = new NameResolver;
         $collector = new class($nameResolver) extends NodeVisitorAbstract
         {
-            /** @var array<string, array{context: NameContext, doc: ?string, parent: ?string, methods: array<string, ClassMethod>}> */
+            /** @var array<string, array{context: NameContext, doc: ?string, parent: ?string, abstract: bool, methods: array<string, ClassMethod>}> */
             public array $classes = [];
 
             public function __construct(private readonly NameResolver $nameResolver) {}
@@ -164,6 +169,7 @@ final class ParsedSource
                     'context' => clone $this->nameResolver->getNameContext(),
                     'doc' => $node->getDocComment()?->getText(),
                     'parent' => $node instanceof Class_ && $node->extends instanceof Name ? $node->extends->toString() : null,
+                    'abstract' => $node instanceof Class_ && $node->isAbstract(),
                     'methods' => $methods,
                 ];
 

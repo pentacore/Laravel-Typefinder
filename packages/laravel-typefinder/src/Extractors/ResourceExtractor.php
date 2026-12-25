@@ -8,7 +8,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Resources\Attributes\Collects;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Resources\Json\ResourceCollection;
+<<<<<<< HEAD
 use Pentacore\Typefinder\Analysis\DriftComparer;
+=======
+use Illuminate\Http\Resources\JsonApi\JsonApiResource;
+>>>>>>> origin/master
 use Pentacore\Typefinder\Attributes\TypefinderIgnore;
 use Pentacore\Typefinder\Attributes\TypefinderResource;
 use Pentacore\Typefinder\Resolvers\BareClassNames;
@@ -16,10 +20,14 @@ use Pentacore\Typefinder\Resolvers\LiteralShapeResolver;
 use Pentacore\Typefinder\Resolvers\PhpDocShapeResolver;
 use Pentacore\Typefinder\Support\ClassDiscovery;
 use Pentacore\Typefinder\Support\GeneratedClasses;
+<<<<<<< HEAD
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\Return_;
+=======
+use Pentacore\Typefinder\Support\ResourceList;
+>>>>>>> origin/master
 use ReflectionAttribute;
 use ReflectionClass;
 use RuntimeException;
@@ -125,6 +133,13 @@ class ResourceExtractor
             ];
         }
 
+        // Its response is a JSON:API document, made without toArray() (#334).
+        if ($reflectionClass->isSubclassOf(JsonApiResource::class)) {
+            throw new RuntimeException(
+                'The type of a JSON:API resource is not derived. Declare it with #[TypefinderResource(shape: …)], or #[TypefinderIgnore] it.',
+            );
+        }
+
         // A documented toArray() shape is a declaration, so it applies even
         // with name-convention inference off. The resolver skips abstract
         // resources (never returned by an API), which fall through as before.
@@ -142,7 +157,7 @@ class ResourceExtractor
             return [
                 'name' => $reflectionClass->getShortName(),
                 'fqcn' => $resourceClass,
-                'shape' => ['kind' => 'collection', 'type' => ['kind' => 'array', 'of' => ['kind' => 'resource', 'fqcn' => $collected]]],
+                'shape' => ['kind' => 'collection', 'type' => ResourceList::of($collected, $resourceClass)],
             ];
         }
 
