@@ -1076,7 +1076,8 @@ TS;
                 return sprintf('  %s?: %s | null;', $name, $rel['generic'] ?? 'T');
 
             default:
-                return null;
+                // A relation class outside the hierarchy of Laravel (#317).
+                return sprintf('  %s?: unknown;', $name);
         }
     }
 
