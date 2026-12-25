@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Resources\Attributes\Collects;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Resources\Json\ResourceCollection;
+use Illuminate\Http\Resources\JsonApi\JsonApiResource;
 use Pentacore\Typefinder\Attributes\TypefinderIgnore;
 use Pentacore\Typefinder\Attributes\TypefinderResource;
 use Pentacore\Typefinder\Resolvers\BareClassNames;
@@ -118,6 +119,13 @@ class ResourceExtractor
                     'via' => 'attribute',
                 ],
             ];
+        }
+
+        // Its response is a JSON:API document, made without toArray() (#334).
+        if ($reflectionClass->isSubclassOf(JsonApiResource::class)) {
+            throw new RuntimeException(
+                'The type of a JSON:API resource is not derived. Declare it with #[TypefinderResource(shape: …)], or #[TypefinderIgnore] it.',
+            );
         }
 
         // A documented toArray() shape is a declaration, so it applies even
