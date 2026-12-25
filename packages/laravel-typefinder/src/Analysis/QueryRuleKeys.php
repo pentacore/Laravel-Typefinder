@@ -346,13 +346,7 @@ final class QueryRuleKeys
      */
     private static function writtenIn(ReflectionMethod $method): string
     {
-        $owner = $method->getDeclaringClass();
-        $source = ParsedSource::forFile((string) $method->getFileName());
-
-        return array_find(
-            [$owner->getName(), ...$owner->getTraitNames()],
-            static fn (string $candidate): bool => $source?->methodNode($candidate, $method->getName()) instanceof ClassMethod,
-        ) ?? $owner->getName();
+        return self::written($method)['class'] ?? $method->getDeclaringClass()->getName();
     }
 
     /**
@@ -360,21 +354,31 @@ final class QueryRuleKeys
      */
     public static function methodNode(ReflectionMethod $method): ?ClassMethod
     {
+        return self::written($method)['node'] ?? null;
+    }
+
+    /**
+     * The class or trait whose file has the method, also a trait that another
+     * trait uses, with the method there. `use T { m as n; }` gives it another
+     * name in the class, so it is told by its lines (#323).
+     *
+     * @return ?array{class: class-string, node: ClassMethod}
+     */
+    private static function written(ReflectionMethod $method): ?array
+    {
         $file = $method->getFileName();
         $source = $file === false ? null : ParsedSource::forFile($file);
+        $owner = $method->getDeclaringClass()->getName();
 
-        if (! $source instanceof ParsedSource) {
-            return null;
+        /** @var class-string $candidate */
+        foreach ([$owner, ...array_values(class_uses_recursive($owner))] as $candidate) {
+            $node = $source?->methodAt($candidate, (int) $method->getStartLine());
+
+            if ($node instanceof ClassMethod) {
+                return ['class' => $candidate, 'node' => $node];
+            }
         }
 
-        // A trait's method reports the using class as its declaring class.
-        $owner = $method->getDeclaringClass();
-        $node = null;
-
-        foreach ([$owner->getName(), ...$owner->getTraitNames()] as $candidate) {
-            $node ??= $source->methodNode($candidate, $method->getName());
-        }
-
-        return $node;
+        return null;
     }
 }

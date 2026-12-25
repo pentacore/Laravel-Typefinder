@@ -84,6 +84,15 @@ final class ParsedSource
         return $this->classes[$classFqcn]['methods'][strtolower($method)] ?? null;
     }
 
+    /** The method of a class whose source includes a line. */
+    public function methodAt(string $classFqcn, int $line): ?ClassMethod
+    {
+        return array_find(
+            $this->classes[$classFqcn]['methods'] ?? [],
+            static fn (ClassMethod $method): bool => $method->getStartLine() <= $line && $line <= $method->getEndLine(),
+        );
+    }
+
     /**
      * Resolve a docblock class identifier as PHP would inside $classFqcn's
      * namespace and imports. A leading backslash means fully qualified.
