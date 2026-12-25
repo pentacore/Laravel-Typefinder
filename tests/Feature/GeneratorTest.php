@@ -149,7 +149,7 @@ final class GeneratorTest extends TestCase
         $generator->generateFull();
 
         // Plant a stale file in the enums directory
-        File::put($this->output.'/enums/DeletedEnum.d.ts', '// stale');
+        File::put($this->output.'/enums/DeletedEnum.d.ts', TypeScriptRenderer::FILE_HEADER.'// stale');
 
         // Re-run — should prune the stale file
         $generator->generateFull();
@@ -162,7 +162,7 @@ final class GeneratorTest extends TestCase
         $generator = app(Generator::class);
         $generator->generateFull();
 
-        File::put($this->output.'/models/RemovedModel.d.ts', '// stale');
+        File::put($this->output.'/models/RemovedModel.d.ts', TypeScriptRenderer::FILE_HEADER.'// stale');
 
         $generator->generateFull();
 
@@ -488,7 +488,7 @@ final class GeneratorTest extends TestCase
         $generator = app(Generator::class);
         $generator->generateFull();
 
-        File::put($this->output.'/resources/GoneResource.d.ts', '// stale');
+        File::put($this->output.'/resources/GoneResource.d.ts', TypeScriptRenderer::FILE_HEADER.'// stale');
 
         $generator->generateFull();
 
@@ -502,7 +502,7 @@ final class GeneratorTest extends TestCase
         $generator = app(Generator::class);
         $generator->generateFull();
 
-        File::put($this->output.'/requests/OldRequest.d.ts', '// stale');
+        File::put($this->output.'/requests/OldRequest.d.ts', TypeScriptRenderer::FILE_HEADER.'// stale');
 
         $generator->generateFull();
 
