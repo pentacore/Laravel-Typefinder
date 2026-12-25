@@ -8,10 +8,10 @@ use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Pentacore\Typefinder\Attributes\TypefinderBroadcast;
 
 /**
- * A resource class-string in a broadcast payload (#75).
+ * A resource class-string in a broadcast payload (#75), and a bare enum name (#299).
  */
 #[TypefinderBroadcast(
-    payload: ['summary' => PostSummaryResource::class],
+    payload: ['summary' => PostSummaryResource::class, 'status' => 'PostStatus | null'],
     channel: 'posts',
     channelType: 'public',
 )]

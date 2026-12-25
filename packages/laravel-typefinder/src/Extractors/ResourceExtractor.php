@@ -10,6 +10,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Resources\Json\ResourceCollection;
 use Pentacore\Typefinder\Attributes\TypefinderIgnore;
 use Pentacore\Typefinder\Attributes\TypefinderResource;
+use Pentacore\Typefinder\Resolvers\BareClassNames;
 use Pentacore\Typefinder\Resolvers\LiteralShapeResolver;
 use Pentacore\Typefinder\Resolvers\PhpDocShapeResolver;
 use Pentacore\Typefinder\Support\ClassDiscovery;
@@ -26,6 +27,8 @@ class ResourceExtractor
     private readonly PhpDocShapeResolver $phpDocShapeResolver;
 
     private readonly LiteralShapeResolver $literalShapeResolver;
+
+    private readonly BareClassNames $bareClassNames;
 
     /**
      * @param  bool  $inferFromModelName  Fall back to the `UserResource` → `User` name
@@ -47,6 +50,7 @@ class ResourceExtractor
         $this->generatedClasses = new GeneratedClasses($modelClasses, $enumClasses, $resourceClasses);
         $this->phpDocShapeResolver = new PhpDocShapeResolver($this->generatedClasses, $onWarn);
         $this->literalShapeResolver = new LiteralShapeResolver($this->generatedClasses);
+        $this->bareClassNames = new BareClassNames($this->generatedClasses);
     }
 
     /**
@@ -94,7 +98,7 @@ class ResourceExtractor
             return [
                 'name' => $reflectionClass->getShortName(),
                 'fqcn' => $resourceClass,
-                'shape' => ['kind' => 'shape', 'fields' => $attribute->shape],
+                'shape' => ['kind' => 'shape', 'fields' => $this->bareClassNames->qualifyAll($attribute->shape, $resourceClass)],
             ];
         }
 
@@ -110,7 +114,7 @@ class ResourceExtractor
                     'kind' => 'model',
                     'model' => $attribute->model,
                     'omit' => $attribute->omit,
-                    'extend' => $attribute->extend,
+                    'extend' => $this->bareClassNames->qualifyAll($attribute->extend, $resourceClass),
                     'via' => 'attribute',
                 ],
             ];

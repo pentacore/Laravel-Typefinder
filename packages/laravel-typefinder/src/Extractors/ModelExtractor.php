@@ -28,11 +28,13 @@ use Illuminate\Support\Str;
 use Pentacore\Typefinder\Attributes\TypefinderIgnore;
 use Pentacore\Typefinder\Attributes\TypefinderOverrides;
 use Pentacore\Typefinder\Attributes\TypefinderWriteShape;
+use Pentacore\Typefinder\Resolvers\BareClassNames;
 use Pentacore\Typefinder\Resolvers\CastTypeResolver;
 use Pentacore\Typefinder\Resolvers\ColumnTypeResolver;
 use Pentacore\Typefinder\Resolvers\ModelPropertyDocReader;
 use Pentacore\Typefinder\Resolvers\RelationDocType;
 use Pentacore\Typefinder\Support\ClassDiscovery;
+use Pentacore\Typefinder\Support\GeneratedClasses;
 use Pentacore\Typefinder\Support\ThrowableMessage;
 use ReflectionAttribute;
 use ReflectionClass;
@@ -73,13 +75,18 @@ class ModelExtractor
 
     protected RelationDocType $relationDocType;
 
+    private readonly BareClassNames $bareClassNames;
+
     public function __construct(
         protected ColumnTypeResolver $columnTypeResolver,
         protected CastTypeResolver $castTypeResolver,
         /** @var null|callable(string): void */
         protected $onWarn = null,
+        /** The models, enums and resources an override may name (discovered from config when null). */
+        ?GeneratedClasses $classes = null,
     ) {
         $this->relationDocType = new RelationDocType;
+        $this->bareClassNames = new BareClassNames($classes ?? new GeneratedClasses);
     }
 
     /**
@@ -610,7 +617,7 @@ class ModelExtractor
             return [];
         }
 
-        return $attrs[0]->newInstance()->overrides;
+        return $this->bareClassNames->qualifyAll($attrs[0]->newInstance()->overrides, $model::class);
     }
 
     /**
