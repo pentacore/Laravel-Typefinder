@@ -39,6 +39,8 @@ You write this:
 // app/Models/Post.php
 class Post extends Model
 {
+    protected $fillable = ['title', 'status', 'published_at'];
+
     protected $casts = [
         'status' => PostStatus::class,
         'published_at' => 'datetime',
@@ -60,9 +62,12 @@ import type { User } from './User';
 
 export type Post = {
   id: number;
+  author_id: number;
   title: string;
   status: PostStatus;
   published_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
   author?: User | null;
 };
 
@@ -70,7 +75,7 @@ export type PostCreate = { title: string; status: PostStatus; published_at?: str
 export type PostUpdate = { title?: string; status?: PostStatus; published_at?: string | null };
 ```
 
-No decorators, no manual schemas — it reads your migrations, `$casts`, and relationships directly.
+No decorators, no manual schemas — it reads your database schema, `$casts`, `$fillable`, and relationships directly.
 
 ## Quick start
 
@@ -116,8 +121,8 @@ Every cell below is exercised in CI on every push and PR.
 
 Full documentation for each package:
 
-- [packages/laravel-typefinder/README.md](packages/laravel-typefinder/README.md) — configuration, every generated category (models / enums / requests / resources / pivots / pages / broadcasting / helpers), the full attribute reference, the third-party cast registry, and the artisan commands (`typefinder:generate`, `typefinder:watch`) with flags (`--check`, `--strict`, `--json`, `--debug`, `--only=`).
-- [packages/vite-plugin-laravel-typefinder/README.md](packages/vite-plugin-laravel-typefinder/README.md) — plugin options, debounce behaviour, Sail / Docker path mapping
+- [packages/laravel-typefinder/README.md](packages/laravel-typefinder/README.md) — configuration, every generated category (models / enums / requests / resources / pivots / pages / broadcasting / helpers), the full attribute reference, the third-party cast registry, and the artisan commands (`typefinder:generate`, `typefinder:watch`) with flags (`--check`, `--strict`, `--json`, `--debug`, `--only=`), the Rector rules, and the Laravel Boost skill for AI agents.
+- [packages/vite-plugin-laravel-typefinder/README.md](packages/vite-plugin-laravel-typefinder/README.md) — plugin options, debounce behaviour, Sail / Docker path mapping, and builds without a database.
 
 ## Development
 
@@ -131,11 +136,16 @@ npm install
 # Run PHP tests
 vendor/bin/phpunit
 
-# Check PHP code style
+# Check PHP code style, refactorings and types
 vendor/bin/pint --test
+vendor/bin/rector process --dry-run
+vendor/bin/phpstan analyse
 
 # Build the Vite plugin
 npm -w packages/vite-plugin-laravel-typefinder run build
+
+# Test the Vite plugin
+npm -w packages/vite-plugin-laravel-typefinder test
 
 # Lint the Vite plugin
 npm -w packages/vite-plugin-laravel-typefinder run lint

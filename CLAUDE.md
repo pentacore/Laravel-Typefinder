@@ -15,8 +15,11 @@ Both are versioned in lockstep by semantic-release.
 .                                   root composer package lives here
 ├── packages/
 │   ├── laravel-typefinder/src/     PHP source (namespace Pentacore\Typefinder\*)
+│   │   ├── Analysis/               reads source: Inertia shared props, @query keys, drift checks, page merging
+│   │   ├── Cache/                  ExtractionCache and its keys
+│   │   ├── Protocol/               NDJSON messages between typefinder:watch and the Vite plugin
 │   │   ├── Commands/               typefinder:generate + typefinder:watch artisan commands
-│   │   ├── Attributes/             class-level attributes (TypefinderOverrides, TypefinderWriteShape, TypefinderPage)
+│   │   ├── Attributes/             class-level attributes (see Attributes below)
 │   │   ├── Extractors/             Model / Enum / Request AST→metadata
 │   │   ├── Renderers/              TypeScriptRenderer emits the .d.ts strings
 │   │   ├── Rector/                 Rector rules + TypefinderSetList for apps (rector/rector is only suggested)
@@ -25,9 +28,10 @@ Both are versioned in lockstep by semantic-release.
 │   │   └── Support/                Categories, ClassDiscovery, parsing helpers
 │   ├── laravel-typefinder/config/  default typefinder.php
 │   └── vite-plugin-laravel-typefinder/  npm package (the Vite plugin)
+├── resources/boost/                Laravel Boost guideline + skill, for AI agents in projects that use the package
 ├── tests/                          PHPUnit (Unit + Feature suites)
 ├── workbench/                      Testbench fixture Laravel app
-│   ├── app/{Models,Enums,Http,Casts}  fixture classes for tests
+│   ├── app/{Models,Enums,Http,Casts,Events}  fixture classes for tests
 │   └── database/migrations/        fixture migrations (SQLite :memory:)
 ├── scripts/sync-php-version.mjs    semantic-release → root composer.json + Version.php
 └── docs/                           gitignored; local specs/plans live here
@@ -48,9 +52,16 @@ Run these from the repo root before `git commit`:
 
 1. `vendor/bin/pint` — apply PHP code style fixes.
 2. `vendor/bin/rector process` — apply Rector refactorings.
-3. If any staged changes touch `packages/vite-plugin-laravel-typefinder/`, run `npm run lint` (root-level — uses the workspace) and fix issues.
+3. `vendor/bin/phpstan analyse`.
+4. If any staged changes touch `packages/vite-plugin-laravel-typefinder/`, run `npm run lint` (root-level — uses the workspace) and fix issues.
 
 Re-stage any files modified by these tools before committing. CI runs `--test` / `--dry-run` variants and fails on drift, so fixing locally is cheaper.
+
+## Docs to update with a change in behaviour
+
+- `packages/laravel-typefinder/README.md`, or the Vite plugin's README: the user documentation.
+- `resources/boost/guidelines/core.blade.php` and `resources/boost/skills/typefinder-development/{SKILL,REFERENCE}.blade.php`: what agents in users' projects read. `tests/Feature/BoostDocsTest.php` renders them with Boost and checks the config keys, casts and helpers they list; the rest is on you. Do not use `$assist` inside `@verbatim`: Blade leaves it as is (#416).
+- This file, when the structure, a category, an attribute or a convention changes.
 
 ## Commit messages
 
@@ -92,7 +103,7 @@ Every generation run produces a tree under `output_path` (default `resources/js/
 
 Default-off categories are gated because they depend on optional Laravel features (Inertia, broadcasting). The rest default on per the gating rule above.
 
-Drift checks: `Analysis\KeyDriftDetector` (over `Analysis\ResourceDrift` and `Analysis\PageDrift`, which share `Analysis\DriftComparer::compare()`; run from `Generator`, full and incremental) warns when a resource's declared shape, a model-typed resource's model type (one aggregated warning; incremental runs take the model from the extraction cache) or a `#[TypefinderPage]` disagrees with the literal keys `toArray()` / `Inertia::render()` produce; never changes emitted types. Shared Inertia props come from `Analysis\InertiaSharedProps` (parses `app/Http/Middleware`).
+Drift checks: `Analysis\KeyDriftDetector` (over `Analysis\ResourceDrift` and `Analysis\PageDrift`, which share `Analysis\DriftComparer::compare()`; run from `Generator`, full and incremental) warns when a resource's declared shape, a model-typed resource's model type (one aggregated warning; incremental runs take the model from the extraction cache) or a `#[TypefinderPage]` disagrees with the literal keys `toArray()` / `Inertia::render()` produce; never changes emitted types. Shared Inertia props come from `Analysis\InertiaSharedProps` (parses the `share()` and `shareOnce()` of the middleware in `app/Http/Middleware`, and of the app classes it extends). The type of a list of resources comes from `Support\ResourceList` everywhere, the wrapper of a resource page prop from `Support\ResourceWrapper`.
 
 ## Generation pipeline
 
@@ -114,7 +125,7 @@ All under `Pentacore\Typefinder\Attributes\`. Detected via reflection; no trait 
 - `#[TypefinderIgnore]` — skip any model/enum/request/resource/controller/event.
 - `#[TypefinderOverrides(['col' => 'TSType'])]` — override or add fields on a model or form request.
 - `#[TypefinderWriteShape(serverFilled: [...], respectMassAssignment: null, immutableOnUpdate: [...])]` — tune the Create/Update companion shapes.
-- `#[TypefinderResource(shape / model / omit / extend)]` — declare a JSON resource's shape. Without the attribute, a PHPDoc `@return array{…}` on `toArray()` declares it (beats the name convention, applies even with `infer_from_model_name` off), or, with no shape on its own `toArray()`, `Resolvers\PhpDocShapeResolver` composes one from the documented helpers / `parent::toArray()` that body returns (`Resolvers\ShapeComposer`; doc parsing and scopes live in `Resolvers\PhpDocReader`); then a `ResourceCollection` subclass is a list of the resource it collects; then the class-name convention (`UserResource` → `User`); last, `Resolvers\LiteralShapeResolver` types a literal-key `toArray()` from its keys. Bare class names in the type strings of every attribute (`shape` / `extend`, page props, overrides, broadcast payloads) are qualified by `Resolvers\BareClassNames` in the extractor, so the renderer imports them (#278, #297, #299).
+- `#[TypefinderResource(shape / model / omit / extend)]` — declare a JSON resource's shape. Without the attribute, a PHPDoc `@return array{…}` on `toArray()` declares it (beats the name convention, applies even with `infer_from_model_name` off), or, with no shape on its own `toArray()`, `Resolvers\PhpDocShapeResolver` composes one from the documented helpers / `parent::toArray()` that body returns (`Resolvers\ShapeComposer`; doc parsing and scopes live in `Resolvers\PhpDocReader`); then a `ResourceCollection` subclass is a list of the resource it collects; then the class-name convention (`UserResource` → `User`); a `JsonApiResource` stops at the attribute (#334); last, `Resolvers\LiteralShapeResolver` types a literal-key `toArray()` from its keys. Bare class names in the type strings of every attribute (`shape` / `extend`, page props, overrides, broadcast payloads) are qualified by `Resolvers\BareClassNames` in the extractor, so the renderer imports them (#278, #297, #299).
 - `#[TypefinderPage(component, props, optional, resolved)]` — tag a controller action method as an Inertia page (repeatable). A prop type that is a PHPDoc type (`array{id: int}`, `list<User>`) is converted to TS by `Resolvers\PagePropType` (in `ControllerExtractor`); a mixed or invalid one becomes `unknown` with a warning. `resolved` lists props a helper passes as `->resolve()` arrays (typed unwrapped, #289); not followed automatically, because the extraction cache does not track helper files.
 - `#[TypefinderBroadcast(payload, as, channel, channelType, channels)]` — override reflection for broadcast events with dynamic `broadcastOn()`/`broadcastWith()` (`channels` is a name → type map for several channels; a model property in a channel name is prefilled as `{property}`). Without it, a PHPDoc `@return array{…}` shape on `broadcastWith()` types the payload, before the values it returns.
 - `#[TypefinderCast('{ … }')]` — declare the TS shape for a custom cast class you own. For third-party casts, use `Typefinder::registerCast()` from a service provider instead.
@@ -133,8 +144,9 @@ When a model uses `protected $casts = ['foo' => SomeCast::class]`, the generator
 2. `config('typefinder.casts.type_map')` array.
 3. `#[TypefinderCast('…')]` attribute on `SomeCast`.
 4. Built-in name/class map (`datetime`, `AsCollection`, etc.).
-5. `BackedEnum` detection → emits a reference to the generated enum.
-6. Fallback to `unknown` with a warning.
+5. Enum detection → a reference to the generated type of a backed enum, the union of the case names of a pure one.
+6. The same steps for the part before the first `:` of a cast with parameters.
+7. Fallback to `unknown` with a warning.
 
 ## Releases
 
@@ -152,7 +164,7 @@ When a model uses `protected $casts = ['foo' => SomeCast::class]`, the generator
 
 These are working documents, not shipped artifacts. When writing them, don't assume they'll be readable by anyone outside the current session — they're for checkpointing, not for users.
 
-Active roadmap: `docs/superpowers/specs/2026-04-14-typefinder-next-features.md` (write-shape split ✅ shipped, Inertia next, broadcasting after). Deferred backlog: `docs/superpowers/specs/2026-04-13-typefinder-deferred-backlog.md`.
+Active roadmap: `docs/superpowers/specs/2026-04-14-typefinder-next-features.md` (write-shape split, Inertia and broadcasting have all shipped). Deferred backlog: `docs/superpowers/specs/2026-04-13-typefinder-deferred-backlog.md`.
 
 ## Safety notes (GitHub Actions)
 

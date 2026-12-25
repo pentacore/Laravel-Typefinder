@@ -3,7 +3,7 @@
 [![Packagist Version](https://img.shields.io/packagist/v/pentacore/laravel-typefinder?logo=packagist&logoColor=white)](https://packagist.org/packages/pentacore/laravel-typefinder)
 [![Packagist Downloads](https://img.shields.io/packagist/dt/pentacore/laravel-typefinder?logo=packagist&logoColor=white)](https://packagist.org/packages/pentacore/laravel-typefinder/stats)
 [![PHP Version](https://img.shields.io/packagist/php-v/pentacore/laravel-typefinder?logo=php&logoColor=white)](https://www.php.net/)
-[![Laravel Version](https://img.shields.io/badge/Laravel-11%20%7C%2012%20%7C%2013-FF2D20?logo=laravel&logoColor=white)](https://laravel.com/)
+[![Laravel Version](https://img.shields.io/badge/Laravel-12%20%7C%2013-FF2D20?logo=laravel&logoColor=white)](https://laravel.com/)
 [![Tests](https://github.com/pentacore/Laravel-Typefinder/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/pentacore/Laravel-Typefinder/actions/workflows/tests.yml)
 [![codecov](https://codecov.io/github/pentacore/Laravel-Typefinder/graph/badge.svg?token=QZGUJ8XF9D&component=Laravel%20Typefinder)](https://codecov.io/github/pentacore/Laravel-Typefinder)
 [![License](https://img.shields.io/github/license/pentacore/Laravel-Typefinder)](../../LICENSE)
@@ -483,7 +483,7 @@ export type PostResource = {
 
 **Upgrading:** a resource that already documents `@return array{…}` on `toArray()` and has no `#[TypefinderResource]` attribute now gets that shape instead of the same-named model. To keep the old type, add `#[TypefinderResource(model: User::class)]`. This release also adds `nikic/php-parser` ^5 and `phpstan/phpdoc-parser` ^2 as dependencies; apps pinned to phpdoc-parser ^1 must upgrade.
 
-**Known limits:** in watch / `--only` runs, editing a class that defines an imported `@phpstan-type` alias does not re-render the resources that use it; run a full `typefinder:generate` to refresh. (An edited parent resource or trait does: the resources that extend or use it are extracted again.) Trait conflict resolution (`insteadof` / `as`) is not considered: the first trait in `use` order that declares `toArray()` (or a helper) is read. Composition follows only `$this->m()`, `self::m()`, `static::m()` and `parent::toArray()` calls, at most 3 delegations deep from `toArray()` (a recursive helper is not composed), and only a `toArray()` declared in the resource class itself, not an inherited or trait-provided one. In watch mode, method bodies are re-read from disk on every change, but attributes (`#[TypefinderResource]`, `#[TypefinderPage]`) of a class the watcher has already loaded keep their old values, so drift warnings may compare the new code with the old attribute until the dev server restarts.
+**Known limits:** in watch / `--only` runs, editing a class that defines an imported `@phpstan-type` alias does not re-render the resources that use it; run a full `typefinder:generate` to refresh. (An edited parent resource or trait does: the resources that extend or use it are extracted again.) Trait conflict resolution (`insteadof` / `as`) is not considered: the first trait in `use` order that declares `toArray()` (or a helper) is read. Composition follows only `$this->m()`, `self::m()`, `static::m()` and `parent::toArray()` calls, at most 3 delegations deep from `toArray()` (a recursive helper is not composed), and only a `toArray()` declared in the resource class itself, not an inherited or trait-provided one.
 
 ### Pages (opt-in, `typefinder.inertia.enabled`)
 
@@ -701,7 +701,7 @@ When a cast is encountered, the resolver tries in order:
 2. Config overrides (`typefinder.casts.type_map`).
 3. `#[TypefinderCast]` attribute on the cast class.
 4. Built-in name map (`datetime`, `array`, etc.) and class map (`AsCollection::class`, etc.).
-5. `BackedEnum` detection → emits a reference to the generated enum type.
+5. Enum detection → a reference to the generated type of a backed enum, or the union of the case names of a pure one.
 6. Parameterised casts (`decimal:2`, `datetime:Y-m-d`, `MyCast::class.':arg'`) with no exact match: steps 1–5 retried with the part before the first `:`. `AsEnumCollection:` / `AsEnumArrayObject:` arguments emit the enum array type.
 7. Fall back to `unknown` (emits a warning).
 
@@ -729,7 +729,7 @@ Or pick single rules with `->withRules([...])`. All of them live under `Pentacor
 | `AddTypefinderPageRector` | `INERTIA` | Adds `#[TypefinderPage]` to each public controller action that returns `Inertia::render('X', [...])` or `inertia('X', [...])`, one per component, with the props it passes. Props wrapped in `Inertia::optional()`, `lazy()` or `defer()`, or missing from some render of the component, go in `optional`. Skips actions that already have the attribute, `#[TypefinderIgnore]`, and components whose props are not a literal array. |
 | `SyncSharedPropsShapeRector` | `INERTIA` | Documents what the `share()` and `shareOnce()` of your Inertia middleware return: adds a `@typefinder-return array{…}` of the literal keys to a method without a shape, or adds the missing keys to the shape it has. A key in `Inertia::optional()`, `defer()` or `lazy()` is optional. Keys from `parent::share()` are never removed. |
 
-Added keys and props are typed where PHPStan is sure: strings, numbers, booleans, `null`, models and backed enums (`Post::class`, `User::class.' | null'`), and lists or collections of them. Anything else is `mixed` in a PHPDoc and `'unknown'` in a page prop, for you to fill in. A `JsonResource` page prop is `'unknown'` because Inertia sends it wrapped in `data`, which a page prop cannot declare yet ([#241](https://github.com/pentacore/Laravel-Typefinder/issues/241)). The doc rules change only the keys they add, remove or mark optional; the rest of the doc keeps its layout.
+Added keys and props are typed where PHPStan is sure: strings, numbers, booleans, `null`, models and backed enums (`Post::class`, `User::class.' | null'`), and lists or collections of them. Anything else is `mixed` in a PHPDoc and `'unknown'` in a page prop, for you to fill in. A `JsonResource` page prop is `'unknown'` too ([#417](https://github.com/pentacore/Laravel-Typefinder/issues/417)): write its class-string (`PostResource::class`), which is typed [in its wrapper](#pages-opt-in-typefinderinertiaenabled). The doc rules change only the keys they add, remove or mark optional; the rest of the doc keeps its layout.
 
 ## Configuration
 
@@ -792,6 +792,8 @@ return [
 ```json
 {
   "success": true,
+  "duration_ms": 47,
+  "output_path": "/abs/path/to/resources/js/typefinder",
   "counts": { "models": 4, "enums": 2, "requests": 2, "resources": 1 },
   "files": [
     { "path": "models/Post.d.ts", "written": true, "removed": false },
