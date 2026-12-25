@@ -19,6 +19,12 @@ The repository is a monorepo. The Composer package lives in `packages/laravel-ty
 vendor/bin/phpunit
 ```
 
+For the Vite plugin:
+
+```bash
+npm -w packages/vite-plugin-laravel-typefinder test
+```
+
 All tests must pass before submitting a pull request.
 
 ## Code style
@@ -35,17 +41,27 @@ vendor/bin/pint
 vendor/bin/rector process
 ```
 
+**PHP — PHPStan:**
+
+```bash
+vendor/bin/phpstan analyse
+```
+
 **TypeScript — ESLint:**
 
 ```bash
 npm -w packages/vite-plugin-laravel-typefinder run lint
 ```
 
-CI enforces `vendor/bin/pint --test` (no auto-fix) so run Pint locally before pushing.
+CI runs Pint and Rector without fixing anything (`--test`, `--dry-run`), and PHPStan, ESLint and a commit message lint, and fails on any finding, so run them locally before pushing.
 
 ## Workbench overview
 
-`workbench/` is a minimal Laravel application used exclusively for integration tests. It contains sample Models, Enums, Casts, and Form Requests. If you add a new feature, add a corresponding fixture to `workbench/` and a test in `tests/`.
+`workbench/` is a minimal Laravel application used exclusively for integration tests. It contains sample Models, Enums, Casts, Form Requests, Resources, Controllers, Middleware, and Events. If you add a new feature, add a corresponding fixture to `workbench/` and a test in `tests/`. A test that needs classes of its own can write them in the test instead: extend `Tests\ScratchAppTestCase`.
+
+## Documentation
+
+A change in behaviour also changes the docs: `packages/laravel-typefinder/README.md` (or the plugin's README) for users, and `resources/boost/` for AI agents, which Laravel Boost installs in users' projects. `tests/Feature/BoostDocsTest.php` checks that the Boost files render and list every config key, cast and helper.
 
 ## Pull requests
 
