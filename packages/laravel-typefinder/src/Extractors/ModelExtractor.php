@@ -915,6 +915,15 @@ class ModelExtractor
 
         $result = $this->relationshipInfo($model, $reflectionMethod->getName(), $relation::class, $relation->getRelated()::class);
 
+        if ($result['type'] === 'unknown' && ! array_any([$result['name'], $result['method']], fn (string $key): bool => isset($this->getTypeOverrides($model)[$key]))) {
+            $this->warn(sprintf(
+                '%s::%s(): %s is not one of the relation classes of Laravel, so it is not known whether it loads one model or several — emitted as `unknown`. Add a #[TypefinderOverrides] entry.',
+                $model::class,
+                $result['method'],
+                $relation::class,
+            ));
+        }
+
         // The morph type column pairs a morphTo with the morphOne / morphMany
         // relations that invert it: `subject_type` on both sides.
         if ($relation instanceof MorphTo || $relation instanceof MorphOneOrMany) {
