@@ -196,11 +196,16 @@ trait RendersResources
                 }, $node['items'])).']';
             case 'union':
                 $members = [];
+                $empty = [];
                 foreach ($this->flattenUnion($node) as $member) {
-                    $members[] = $render($member);
+                    if ($member['kind'] !== 'emptyRelation') {
+                        $members[] = $render($member);
+                    } elseif ($this->mayBeEmpty($member, $allModels)) {
+                        $empty = ['null'];
+                    }
                 }
 
-                return implode(' | ', array_values(array_unique($members)));
+                return implode(' | ', array_values(array_unique([...array_diff($members, $empty), ...$empty])));
             case 'intersection':
                 return implode(' & ', array_map(function (array $member) use ($render): string {
                     $text = $render($member);
@@ -220,6 +225,24 @@ trait RendersResources
             default:
                 return 'unknown';
         }
+    }
+
+    /**
+     * Whether a relation read by a resource can be loaded and empty: one to
+     * a single model, by the model's own type (#337).
+     *
+     * @param  array<string, mixed>  $node  an `emptyRelation` node
+     * @param  list<array>  $allModels
+     */
+    private function mayBeEmpty(array $node, array $allModels): bool
+    {
+        $model = array_find($allModels, static fn (array $model): bool => $model['fqcn'] === $node['fqcn']);
+        $relation = array_find(
+            $model['relationships'] ?? [],
+            static fn (array $relation): bool => ($relation['method'] ?? $relation['name']) === $node['name'],
+        );
+
+        return $relation === null ? $node['assumed'] : in_array($relation['type'], ['one', 'belongsTo', 'morphTo'], true);
     }
 
     /**
