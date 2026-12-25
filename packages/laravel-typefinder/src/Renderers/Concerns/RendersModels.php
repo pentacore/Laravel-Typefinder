@@ -119,18 +119,27 @@ trait RendersModels
             }
         }
 
+        $columnTypes = [];
         $genericParam = $generics === [] ? '' : '<'.implode(', ', $generics).'>';
 
         foreach ($model['columns'] as $column) {
             $typeStr = $this->resolveTypeString($column['type'], $column['nullable'], $allEnums, $imports, 'models', $model['fqcn'] ?? null, $allModels, $this->modelResources);
-            $lines[] = '  '.TypeScriptRenderer::member((string) $column['name'], TypeScriptRenderer::appendNullable($typeStr, (bool) $column['nullable']), ! empty($column['optional'])).';';
+            $columnTypes[(string) $column['name']] = TypeScriptRenderer::appendNullable($typeStr, (bool) $column['nullable']);
+            $lines[(string) $column['name']] = '  '.TypeScriptRenderer::member((string) $column['name'], $columnTypes[(string) $column['name']], ! empty($column['optional'])).';';
         }
 
         foreach ($relationships as $rel) {
             $relLine = $this->renderRelationshipField($rel, $allModels, $imports);
-            if ($relLine !== null) {
-                $lines[] = $relLine;
+            if ($relLine === null) {
+                continue;
             }
+
+            // `toArray()` puts a loaded relation over the column or appended
+            // attribute with its key (#310).
+            $key = (string) $rel['name'];
+            $lines[$key] = isset($columnTypes[$key])
+                ? '  '.TypeScriptRenderer::member($key, TypeScriptRenderer::union([$columnTypes[$key], substr($relLine, strlen(sprintf('  %s?: ', $key)), -1)])).';'
+                : $relLine;
         }
 
         $body = "export type {$model['name']}{$genericParam} = {\n".implode("\n", $lines)."\n};\n";

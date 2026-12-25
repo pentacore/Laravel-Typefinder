@@ -180,6 +180,23 @@ class TypeScriptRenderer
     }
 
     /**
+     * The union of types, with one `null` at the end when any of them has it;
+     * `unknown` when one is.
+     *
+     * @param  non-empty-list<string>  $types
+     */
+    public static function union(array $types): string
+    {
+        if (in_array('unknown', $types, true)) {
+            return 'unknown';
+        }
+
+        $members = array_unique(array_map(static fn (string $type): string => (string) preg_replace('/ \| null$/', '', $type), $types));
+
+        return self::appendNullable(implode(' | ', $members), array_any($types, self::unionContainsNull(...)));
+    }
+
+    /**
      * The import lines of a file, followed by a blank line, or '' for none.
      *
      * Names imported from the same module are merged into one statement
