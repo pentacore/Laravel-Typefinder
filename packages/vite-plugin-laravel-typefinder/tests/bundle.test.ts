@@ -39,11 +39,11 @@ describe('built bundle', () => {
         writeFileSync(join(root, 'node_modules/vue/package.json'), '{"name":"vue"}');
         writeFileSync(
             join(compiler, 'index.js'),
-            `exports.invalidateTypeCache = (file) => require('fs').appendFileSync(${JSON.stringify(calls)}, file + '\\n');`,
+            `exports.invalidateTypeCache = (file) => require('fs').appendFileSync(require('path').join(__dirname, '../../../calls.txt'), file + '\\n');`,
         );
         writeFileSync(join(root, 'watch.cjs'), `
             const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n');
-            send({ type: 'ready', version: 'x', protocol: 1, output_path: ${JSON.stringify(join(root, 'out'))}, categories: {} });
+            send({ type: 'ready', version: 'x', protocol: 1, output_path: require('path').join(__dirname, 'out'), categories: {} });
             process.stdin.on('data', (line) => send({
                 type: 'regen.done', id: JSON.parse(line).id, duration_ms: 1, changed: ['pages.d.ts'], warnings: [], failed: [],
             }));

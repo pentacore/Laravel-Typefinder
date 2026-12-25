@@ -265,7 +265,7 @@ export const typefinder = ({
                     reportRegen(result, 'initial regen:');
                     afterRegen(result);
                 } catch (error) {
-                    log(`initial regen failed: ${error instanceof Error ? error.message : String(error)}`);
+                    log(`initial regen failed: ${(error as Error).message}`);
                 }
             }
         },

@@ -94,7 +94,7 @@ export class Watcher extends EventEmitter {
             let stderr = '';
 
             const onStderr = (chunk: Buffer | string) => {
-                stderr += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+                stderr += String(chunk);
             };
 
             const fail = (message: string) => {

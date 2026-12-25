@@ -102,6 +102,20 @@ describe('Watcher.spawn', () => {
         await expect(promise).rejects.toThrow(/exited before handshake \(code=1[^]*SQLSTATE: connection refused/);
     });
 
+    it('says what a process that never got ready wrote to stderr', async () => {
+        const child = fakeChild();
+        const promise = Watcher.spawn({
+            command: 'php artisan typefinder:watch',
+            cwd: '/tmp',
+            startupTimeoutMs: 50,
+            spawnFn: () => child as unknown as ChildProcess,
+        });
+        child.stderr.write('waiting for the database\n');
+
+        await expect(promise).rejects.toThrow(/startup timeout after 50ms:\nwaiting for the database/);
+        expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    });
+
     it('passes on what the process wrote to stderr before a successful handshake', async () => {
         const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
         const child = fakeChild();
