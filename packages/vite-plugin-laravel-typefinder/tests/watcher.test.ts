@@ -72,10 +72,38 @@ describe('Watcher.spawn', () => {
             spawnFn: () => child as unknown as ChildProcess,
         });
 
-        child.stdout.write('not json at all\n');
+        child.stdout.write('{"type":"regen.done"}\n');
 
         await expect(promise).rejects.toThrow('malformed handshake');
         expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    });
+
+    it('skips and logs what is printed before the handshake (#363)', async () => {
+        const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+        const child = fakeChild();
+        const promise = Watcher.spawn({
+            command: 'php artisan typefinder:watch',
+            cwd: '/tmp',
+            startupTimeoutMs: 5_000,
+            spawnFn: () => child as unknown as ChildProcess,
+        });
+        child.stdout.write('\nPHP Deprecated:  Something in x.php\n42\nnu');
+        child.stdout.write(`ll\n${JSON.stringify(HANDSHAKE)}\n`);
+
+        expect((await promise).handshake).toEqual(HANDSHAKE);
+        const logged = stderr.mock.calls.map(([text]) => String(text)).join('');
+        stderr.mockRestore();
+        expect(logged).toContain('[typefinder] PHP Deprecated:  Something in x.php\n42\nnull\n');
+    });
+
+    it('reports what was printed when no handshake follows', async () => {
+        const promise = Watcher.spawn({
+            command: `node -e "console.log('PHP Fatal error: no'); process.exit(255)"`,
+            cwd: process.cwd(),
+            startupTimeoutMs: 5_000,
+        });
+
+        await expect(promise).rejects.toThrow(/exited before handshake \(code=255[^]*PHP Fatal error: no/);
     });
 
     it('rejects if child exits before handshake', async () => {
