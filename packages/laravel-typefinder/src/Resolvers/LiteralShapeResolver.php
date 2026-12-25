@@ -10,6 +10,7 @@ use Pentacore\Typefinder\Analysis\ReturnedArrayReader;
 use Pentacore\Typefinder\Analysis\ReturnedPart;
 use Pentacore\Typefinder\Support\GeneratedClasses;
 use Pentacore\Typefinder\Support\ParsedSource;
+use Pentacore\Typefinder\Support\ResourceList;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
@@ -41,7 +42,7 @@ use ReflectionClass;
  * `mergeWhen()`, …) or missing from another return. A value is typed where
  * that is cheap and certain, else `unknown`:
  *  - scalar literals and casts;
- *  - `new X(…)` and `X::make(…)` (`X`), `X::collection(…)` (`X[]`), for a
+ *  - `new X(…)` and `X::make(…)` (`X`), `X::collection(…)` ({@see ResourceList}), for a
  *    resource X that gets a generated type;
  *  - `$this->col` / `$this->resource->col` when the class docblock names a
  *    generated model with `@mixin` (`Model['col']`, `unknown` when the model
@@ -155,7 +156,7 @@ final readonly class LiteralShapeResolver
             'make' => $this->resource($call->class->toString()),
             'collection' => ($resource = $this->resource($call->class->toString())) === self::UNKNOWN
                 ? self::UNKNOWN
-                : ['kind' => 'array', 'of' => $resource],
+                : ResourceList::of($resource['fqcn'], $resource['fqcn']),
             default => self::UNKNOWN,
         };
     }
