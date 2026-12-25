@@ -1,3 +1,15 @@
+## [8.9.5](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.4...v8.9.5) (2026-12-25)
+
+### Bug Fixes
+
+* alias clashing imports, nest dotted props and fix circular morphTo and With types ([#311](https://github.com/pentacore/Laravel-Typefinder/issues/311), [#318](https://github.com/pentacore/Laravel-Typefinder/issues/318), [#331](https://github.com/pentacore/Laravel-Typefinder/issues/331), [#348](https://github.com/pentacore/Laravel-Typefinder/issues/348)) ([89e9a12](https://github.com/pentacore/Laravel-Typefinder/commit/89e9a12c79991cc2c4abad8597672bc206c5a182))
+* give every pivot table a valid type name ([#309](https://github.com/pentacore/Laravel-Typefinder/issues/309)) ([c035361](https://github.com/pentacore/Laravel-Typefinder/commit/c0353612a4496e3f1b88d808038247890346022d))
+* include the default of when() and similar in the type ([#332](https://github.com/pentacore/Laravel-Typefinder/issues/332)) ([52a8051](https://github.com/pentacore/Laravel-Typefinder/commit/52a8051e5efab0fbb1ffb25af52b1debc9a4fd10))
+* list encrypted private channels in a map of their own ([#349](https://github.com/pentacore/Laravel-Typefinder/issues/349)) ([92b24ce](https://github.com/pentacore/Laravel-Typefinder/commit/92b24ce6f57713b3c2a0cf6bd56b79c16e1bb6ff))
+* read rule names as Laravel does, int and bool included ([#319](https://github.com/pentacore/Laravel-Typefinder/issues/319)) ([78cc926](https://github.com/pentacore/Laravel-Typefinder/commit/78cc926d5f25452870a201aca25a49dc276e6f09))
+* type a column with an accessor as the accessor when read ([#308](https://github.com/pentacore/Laravel-Typefinder/issues/308)) ([9040137](https://github.com/pentacore/Laravel-Typefinder/commit/9040137fbef1fd2c2e6a77b4fd3dc33589d74733))
+* update types that name a resource when resources are added or ignored ([#333](https://github.com/pentacore/Laravel-Typefinder/issues/333)) ([a22bb2d](https://github.com/pentacore/Laravel-Typefinder/commit/a22bb2d5a74ed1dcb687dd52ff37c2cbfea4650e))
+
 ## [8.9.4](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.3...v8.9.4) (2026-12-25)
 
 ### Bug Fixes
