@@ -8,6 +8,7 @@ use BackedEnum;
 use ErrorException;
 use Illuminate\Contracts\Validation\ParameterizedRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ConditionalRules;
 use Illuminate\Validation\NestedRules;
 use Illuminate\Validation\Rules\AnyOf;
@@ -1389,7 +1390,7 @@ class RequestExtractor
         }
 
         if (is_string($rules)) {
-            return explode('|', $rules);
+            return array_map($this->canonicalRule(...), explode('|', $rules));
         }
 
         $normalized = [];
@@ -1398,7 +1399,27 @@ class RequestExtractor
             array_push($normalized, ...$this->normalizeRule($rule));
         }
 
-        return $normalized;
+        return array_map(fn (mixed $rule): mixed => is_string($rule) ? $this->canonicalRule($rule) : $rule, $normalized);
+    }
+
+    /**
+     * A rule string with its name as the resolvers compare it. Laravel reads
+     * a name in any case (`String`, `requiredIf`) and with spaces around it,
+     * and `int` / `bool` as `integer` / `boolean` (#319). A name that is
+     * not a plain word (a rule class) is left as written.
+     */
+    private function canonicalRule(string $rule): string
+    {
+        [$name, $parameters] = explode(':', $rule, 2) + [1 => null];
+
+        if (preg_match('/^\s*[A-Za-z][\w -]*$/', $name) !== 1) {
+            return $rule;
+        }
+
+        $name = preg_match('/^[a-z0-9_]+$/', $name) === 1 ? $name : Str::snake(Str::studly(trim($name)));
+        $name = ['int' => 'integer', 'bool' => 'boolean'][$name] ?? $name;
+
+        return $parameters === null ? $name : $name.':'.$parameters;
     }
 
     /**
