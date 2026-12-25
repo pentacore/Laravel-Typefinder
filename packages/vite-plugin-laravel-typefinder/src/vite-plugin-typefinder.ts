@@ -258,9 +258,15 @@ export const typefinder = ({
             }
 
             if (watcher && !watcher.dead) {
-                const result = await watcher.regen([]);
-                reportRegen(result, 'initial regen:');
-                afterRegen(result);
+                // A failure must not keep the dev server from starting: the
+                // next edit regenerates again (#361).
+                try {
+                    const result = await watcher.regen([]);
+                    reportRegen(result, 'initial regen:');
+                    afterRegen(result);
+                } catch (error) {
+                    log(`initial regen failed: ${error instanceof Error ? error.message : String(error)}`);
+                }
             }
         },
 
