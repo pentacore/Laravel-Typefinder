@@ -1,3 +1,10 @@
+## [8.9.11](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.10...v8.9.11) (2026-12-25)
+
+### Bug Fixes
+
+* do not warn for a request-state branch that only configures a string or custom rule ([#422](https://github.com/pentacore/Laravel-Typefinder/issues/422), [#423](https://github.com/pentacore/Laravel-Typefinder/issues/423), [#424](https://github.com/pentacore/Laravel-Typefinder/issues/424)) ([5c32dfd](https://github.com/pentacore/Laravel-Typefinder/commit/5c32dfd23b158928e5397ef6bfced59bfc750cde))
+* keep the request-state warning when a variable or helper writes another rule into a parameter ([#422](https://github.com/pentacore/Laravel-Typefinder/issues/422)) ([711ec3b](https://github.com/pentacore/Laravel-Typefinder/commit/711ec3bf83ad49bd62128549c917e0ff6cd8d0de))
+
 ## [8.9.10](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.9...v8.9.10) (2026-12-25)
 
 ### Bug Fixes
