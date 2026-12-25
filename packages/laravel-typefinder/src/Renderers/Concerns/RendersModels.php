@@ -29,7 +29,7 @@ trait RendersModels
     {
         $this->modelResources = $allResources;
 
-        return $this->assembleFile([$this->buildModelBlock($model, $allEnums, $allModels)]);
+        return $this->withoutNameClashes(fn (): string => $this->assembleFile([$this->buildModelBlock($model, $allEnums, $allModels)]));
     }
 
     /**
@@ -62,14 +62,17 @@ trait RendersModels
     public function renderModelFile(array $model, array $allEnums, array $allModels, bool $emitWriteShapes, array $immutable, array $allResources = []): string
     {
         $this->modelResources = $allResources;
-        $blocks = [$this->buildModelBlock($model, $allEnums, $allModels)];
 
-        if ($emitWriteShapes) {
-            $blocks[] = $this->buildModelCreateBlock($model, $allEnums, $allModels);
-            $blocks[] = $this->buildModelUpdateBlock($model, $allEnums, $allModels, $immutable);
-        }
+        return $this->withoutNameClashes(function () use ($model, $allEnums, $allModels, $emitWriteShapes, $immutable): string {
+            $blocks = [$this->buildModelBlock($model, $allEnums, $allModels)];
 
-        return $this->assembleFile($blocks);
+            if ($emitWriteShapes) {
+                $blocks[] = $this->buildModelCreateBlock($model, $allEnums, $allModels);
+                $blocks[] = $this->buildModelUpdateBlock($model, $allEnums, $allModels, $immutable);
+            }
+
+            return $this->assembleFile($blocks);
+        });
     }
 
     /**
@@ -104,7 +107,10 @@ trait RendersModels
                 continue;
             }
 
-            $union = implode(' | ', $this->resolveModelNames($rel['morphTargets'], $allModels));
+            $union = implode(' | ', array_map(
+                fn (string $target): string => $this->resolveModelName($target, $allModels).$this->circularTypeArguments($target, (string) ($model['fqcn'] ?? ''), $allModels),
+                $rel['morphTargets'],
+            ));
             $generics[] = sprintf('%s extends %s = %s', $generic, $union, $union);
 
             foreach ($rel['morphTargets'] as $target) {
@@ -135,6 +141,38 @@ trait RendersModels
         $imports = array_values(array_filter($imports, fn (string $import): bool => $import !== $selfImport));
 
         return ['imports' => $imports, 'body' => $body];
+    }
+
+    /**
+     * `<any>` for a morph target whose own targets lead back to the model
+     * (itself included), one `any` per generic; '' for any other. Without
+     * it the default of the generic would refer to itself (TS2716, #311).
+     *
+     * @param  list<array>  $allModels
+     */
+    private function circularTypeArguments(string $target, string $model, array $allModels): string
+    {
+        $morphTos = [];
+        foreach ($allModels as $entry) {
+            $morphTos[$entry['fqcn']] = array_filter($entry['relationships'] ?? [], static fn (array $rel): bool => $rel['type'] === 'morphTo');
+        }
+
+        $reached = [];
+        $queue = [$target];
+        while (($current = array_pop($queue)) !== null) {
+            if ($current === $model) {
+                return '<'.implode(', ', array_fill(0, max(1, count($morphTos[$target] ?? [])), 'any')).'>';
+            }
+
+            if (isset($reached[$current])) {
+                continue;
+            }
+
+            $reached[$current] = true;
+            array_push($queue, ...array_merge([], ...array_values(array_map(static fn (array $rel): array => $rel['morphTargets'] ?? [], $morphTos[$current] ?? []))));
+        }
+
+        return '';
     }
 
     /**

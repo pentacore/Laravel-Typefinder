@@ -60,7 +60,7 @@ final readonly class TypefinderBroadcast
      *                       enum's value), else the class short name.
      * @param  ?string  $channel  Channel name override (bypasses `broadcastOn()`).
      *                            Pattern parameters like `{orderId}` pass through verbatim.
-     * @param  ?string  $channelType  One of `'public'`, `'private'`, `'presence'`.
+     * @param  ?string  $channelType  One of `'public'`, `'private'`, `'encrypted'`, `'presence'`.
      *                                Required when `$channel` is set.
      * @param  array<string, string>  $channels  Channel name → `'public'`, `'private'` or
      *                                           `'presence'`, for an event on several channels.

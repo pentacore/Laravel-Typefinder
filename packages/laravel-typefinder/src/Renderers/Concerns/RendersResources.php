@@ -39,7 +39,7 @@ trait RendersResources
             : null;
 
         try {
-            return $this->renderResourceType($resource, $allModels, $allEnums, $allResources);
+            return $this->withoutNameClashes(fn (): string => $this->renderResourceType($resource, $allModels, $allEnums, $allResources));
         } finally {
             $this->resourceWith = null;
         }
@@ -363,13 +363,15 @@ trait RendersResources
         // The keys with() adds, as `{Name}With` (#279).
         if ($this->resourceWith !== null) {
             ['resource' => $resource, 'models' => $models, 'enums' => $enums, 'resources' => $resources] = $this->resourceWith;
-            $lines = array_map(
-                fn (array $field): string => '  '.$this->renderObjectField(
+            $lines = [];
+            // A loop, not an arrow fn, which would collect the imports in a copy (#331).
+            foreach ($resource['with']['fields'] as $field) {
+                $lines[] = '  '.$this->renderObjectField(
                     $field,
                     $this->renderTypeNode($field['type'], $imports, $resource['fqcn'], $models, $enums, $resources),
-                ).';',
-                $resource['with']['fields'],
-            );
+                ).';';
+            }
+
             if ($resource['with']['open']) {
                 $lines[] = '  [key: string]: unknown;';
             }

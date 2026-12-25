@@ -112,6 +112,7 @@ class ModelExtractor
         // `$hidden` / `$visible` only shape serialisation: a hidden column
         // stays writable, so only the read type leaves it out.
         $readColumns = array_values(array_filter($columns, fn (array $column): bool => $this->isSerialised($model, $column['name'])));
+        $readColumns = $this->withAccessorTypes($model, $reflectionClass, $readColumns);
         $readColumns = [...$readColumns, ...$this->extractAppends($model, $reflectionClass, $readColumns)];
         [$readColumns, $relationships] = $this->addOverriddenFields($model, $readColumns, $relationships);
 
@@ -243,6 +244,60 @@ class ModelExtractor
         }
 
         return $columns;
+    }
+
+    /**
+     * The read columns, with the type of its accessor for each that has one
+     * (#308): `toArray()` applies the accessor and then skips the cast. An
+     * override and a class cast come before the accessor. When the accessor
+     * does not say its type the column keeps its own, with a warning.
+     *
+     * @param  ReflectionClass<Model>  $reflectionClass
+     * @param  list<array<string, mixed>>  $columns
+     * @return list<array<string, mixed>>
+     */
+    private function withAccessorTypes(Model $model, ReflectionClass $reflectionClass, array $columns): array
+    {
+        $overrides = $this->getTypeOverrides($model);
+        $casts = $model->getCasts();
+        $propertyDocs = $this->propertyDocs($model);
+
+        foreach ($columns as $index => $column) {
+            $name = (string) $column['name'];
+            if (isset($overrides[$name]) || isset($casts[$name]) && $this->isClassCast($casts[$name]) || ! $this->hasAccessor($model, $name)) {
+                continue;
+            }
+
+            [$type, $nullable] = $this->accessorType($model, $reflectionClass, $name);
+
+            if (in_array($type, self::LOOSE_CAST_TYPES, true) && isset($propertyDocs[$name])) {
+                $type = ['phpdoc' => $propertyDocs[$name]];
+            }
+
+            if ($type === 'unknown') {
+                $this->warn(sprintf(
+                    '%s.%s: has an accessor that does not say its type — emitted as the type of the column. Give the accessor a return type (on the `get` closure of an Attribute), or add a #[TypefinderOverrides] entry.',
+                    $model::class,
+                    $name,
+                ));
+
+                continue;
+            }
+
+            $columns[$index] = ['type' => $type, 'nullable' => $nullable] + $column;
+        }
+
+        return $columns;
+    }
+
+    private function hasAccessor(Model $model, string $name): bool
+    {
+        try {
+            return $model->hasGetMutator($name) || $model->hasAttributeGetMutator($name);
+        } catch (Throwable) {
+            // The Attribute method cannot run on a blank model.
+            return false;
+        }
     }
 
     /**

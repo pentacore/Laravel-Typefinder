@@ -29,8 +29,9 @@ use ReflectionClass;
 final class Generator
 {
     /**
-     * Categories whose extractions depend on which models and enums get a
-     * type (a PHPDoc type names them: page props, broadcast payloads).
+     * Categories whose extractions depend on which models, enums and
+     * resources get a type (a PHPDoc type names them: page props, broadcast
+     * payloads).
      */
     private const array READ_GENERATED_CLASSES = ['resources', 'inertia', 'broadcasting'];
 
@@ -128,17 +129,12 @@ final class Generator
         $fileExtractor = new FileExtractor($this->typefinderRegistry, $extractionCache, $warn);
         $generatedBefore = $this->generatedClasses($extractionCache->persistedEntriesByCategory(...));
 
-        foreach (array_keys($roots) as $category) {
-            // Resources infer their model from the models that get a type, and
-            // drift checks read them too. When that set changed, the cached
-            // entries of these categories may be wrong (#176).
-            if (in_array($category, self::READ_GENERATED_CLASSES, true) && $this->generatedClasses($extractionCache->entriesByCategory(...)) !== $generatedBefore) {
-                foreach ($this->sourceFiles($roots[$category]) as $file) {
-                    $pending[$category][$file] = true;
-                }
-            }
+        /** @var array<string, array<string, true>> $extracted */
+        $extracted = [];
+        $extractFiles = function (string $category, array $files) use ($fileExtractor, $extractionCache, $incremental, &$failed, &$extracted): void {
+            foreach ($files as $file) {
+                $extracted[$category][$file] = true;
 
-            foreach (array_keys($pending[$category] ?? []) as $file) {
                 if (! is_file($file)) {
                     $extractionCache->forget($file, $category);
 
@@ -160,6 +156,30 @@ final class Generator
                     }
 
                     $failed[] = ['path' => $file, 'message' => ThrowableMessage::describe($throwable)];
+                }
+            }
+        };
+
+        foreach (array_keys($roots) as $category) {
+            // Resources infer their model from the models that get a type, and
+            // drift checks read them too. When that set changed, the cached
+            // entries of these categories may be wrong (#176).
+            if (in_array($category, self::READ_GENERATED_CLASSES, true) && $this->generatedClasses($extractionCache->entriesByCategory(...)) !== $generatedBefore) {
+                foreach ($this->sourceFiles($roots[$category]) as $file) {
+                    $pending[$category][$file] = true;
+                }
+            }
+
+            $extractFiles($category, array_keys($pending[$category] ?? []));
+
+            // Models, requests and other resources name resources too, and were
+            // extracted before the resources that get a type were known (#333).
+            if ($incremental && $category === 'resources' && $this->generatedClasses($extractionCache->entriesByCategory(...))['resources'] !== $generatedBefore['resources']) {
+                foreach (array_intersect(['models', 'requests', 'resources'], array_keys($roots)) as $reader) {
+                    $extractFiles($reader, array_values(array_filter(
+                        $this->sourceFiles($roots[$reader]),
+                        static fn (string $file): bool => ! isset($extracted[$reader][$file]),
+                    )));
                 }
             }
 
@@ -357,7 +377,7 @@ final class Generator
     private function generatedClasses(callable $entriesByCategory): array
     {
         $classes = [];
-        foreach (['models', 'enums'] as $category) {
+        foreach (['models', 'enums', 'resources'] as $category) {
             $classes[$category] = array_values(array_column($entriesByCategory($category), 'fqcn'));
             sort($classes[$category]);
         }

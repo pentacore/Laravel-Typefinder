@@ -27,9 +27,20 @@ trait RendersBroadcasting
      */
     public function renderBroadcasting(array $events, array $allModels, array $allEnums, array $allResources = []): string
     {
+        return $this->withoutNameClashes(fn (): string => $this->renderBroadcastTypes($events, $allModels, $allEnums, $allResources));
+    }
+
+    /**
+     * @param  list<array{event_class: string, broadcast_name: string, channels: list<array{type: string, name: string}>, payload: array<string, string>}>  $events
+     * @param  list<array>  $allModels
+     * @param  list<array>  $allEnums
+     * @param  list<array>  $allResources
+     */
+    private function renderBroadcastTypes(array $events, array $allModels, array $allEnums, array $allResources): string
+    {
         $imports = [];
 
-        $byType = ['public' => [], 'private' => [], 'presence' => []];
+        $byType = ['public' => [], 'private' => [], 'encrypted' => [], 'presence' => []];
         $flatEvents = [];
 
         usort($events, fn (array $a, array $b): int => strcmp((string) $a['broadcast_name'], (string) $b['broadcast_name']));
@@ -47,6 +58,11 @@ trait RendersBroadcasting
         $sections = [];
         $sections[] = $this->renderChannelMap('BroadcastPublicChannels', $byType['public']);
         $sections[] = $this->renderChannelMap('BroadcastPrivateChannels', $byType['private']);
+        // Only there when an event uses one: Echo joins these with `encryptedPrivate()`.
+        if ($byType['encrypted'] !== []) {
+            $sections[] = $this->renderChannelMap('BroadcastEncryptedPrivateChannels', $byType['encrypted']);
+        }
+
         $sections[] = $this->renderChannelMap('BroadcastPresenceChannels', $byType['presence']);
         $sections[] = "export type BroadcastEvents = {\n".implode("\n", $flatEvents)."\n};\n";
 
