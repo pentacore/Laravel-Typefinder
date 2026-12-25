@@ -63,7 +63,9 @@ final class InertiaSharedProps
      * The shared props as an `object` type node (the {@see PhpDocTypeMapper}
      * format): `errors`, then every key `share()` returns. A key is typed by a
      * PHPDoc `@return array{…}` on `share()` when it has one, else `unknown`;
-     * it is optional when a return lacks it or only adds it conditionally.
+     * it is optional when a return lacks it, only adds it conditionally or
+     * wraps it in `Inertia::optional()` / `defer()` / `lazy()`, or when the
+     * doc says so (#350).
      * Keys the doc declares that the code does not show (from
      * `parent::share()`) are included too, and a dotted key is nested
      * ({@see DottedProps}).
@@ -82,7 +84,7 @@ final class InertiaSharedProps
 
             foreach (self::codeKeys($returns) as $key => $optional) {
                 $key = (string) $key;
-                $fields[$key] = ['name' => $key, 'type' => $documented[$key]['type'] ?? ($fields[$key]['type'] ?? self::nestedType($documented, $key) ?? self::UNKNOWN), 'optional' => $optional];
+                $fields[$key] = ['name' => $key, 'type' => $documented[$key]['type'] ?? ($fields[$key]['type'] ?? self::nestedType($documented, $key) ?? self::UNKNOWN), 'optional' => $optional || ($documented[$key]['optional'] ?? false)];
             }
 
             foreach ($documented as $key => $field) {
@@ -203,7 +205,7 @@ final class InertiaSharedProps
             return [];
         }
 
-        $reader = new ReturnedArrayReader;
+        $reader = new ReturnedArrayReader(KeyDriftDetector::INERTIA_WRAPPERS);
         $found = [];
 
         foreach (Finder::create()->files()->in($directory)->name('*.php')->sortByName() as $file) {
