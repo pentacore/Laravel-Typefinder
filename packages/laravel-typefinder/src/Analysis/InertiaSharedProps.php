@@ -24,7 +24,7 @@ use Symfony\Component\Finder\Finder;
 
 /**
  * The prop keys an app shares with every Inertia page: the literal keys any
- * return of `share()` produces in classes extending `Inertia\Middleware`
+ * return of `share()` or `shareOnce()` produces in classes extending `Inertia\Middleware`
  * (`array_merge(parent::share($request), [...])`, `[...parent::share($request),
  * ...]`). Source is only parsed, never loaded, so Inertia need not be
  * installed. Unreadable or unparsable files contribute nothing.
@@ -32,6 +32,9 @@ use Symfony\Component\Finder\Finder;
 final class InertiaSharedProps
 {
     private const string MIDDLEWARE = 'Inertia\\Middleware';
+
+    /** The methods whose keys the middleware shares; `shareOnce()` since Inertia 2.2 (#357). */
+    private const array METHODS = ['share', 'shareOnce'];
 
     /** In precedence order (PHPStan's own). */
     private const array RETURN_TAGS = ['@phpstan-return', '@psalm-return', '@return'];
@@ -165,7 +168,7 @@ final class InertiaSharedProps
         }
 
         $scope = new PhpDocScope($class, $class, static fn (string $name): string => $source->resolveName($class, $name));
-        $mapped = $mapper->map($type, $scope, '', 'share');
+        $mapped = $mapper->map($type, $scope, '', $method->name->toString());
         $fields = [];
 
         foreach ($mapped['fields'] ?? [] as $field) {
@@ -195,7 +198,7 @@ final class InertiaSharedProps
     }
 
     /**
-     * The `share()` of every `Inertia\Middleware` subclass in $directory.
+     * The `share()` and `shareOnce()` of every `Inertia\Middleware` subclass in $directory.
      *
      * @return list<array{class: string, source: ParsedSource, method: ClassMethod, returns: list<ReturnedArray>}>
      */
@@ -217,10 +220,12 @@ final class InertiaSharedProps
                 continue;
             }
 
-            $method = $source->methodNode($class, 'share');
+            foreach (self::METHODS as $name) {
+                $method = $source->methodNode($class, $name);
 
-            if ($method instanceof ClassMethod) {
-                $found[] = ['class' => $class, 'source' => $source, 'method' => $method, 'returns' => $reader->returns($method)];
+                if ($method instanceof ClassMethod) {
+                    $found[] = ['class' => $class, 'source' => $source, 'method' => $method, 'returns' => $reader->returns($method)];
+                }
             }
         }
 
