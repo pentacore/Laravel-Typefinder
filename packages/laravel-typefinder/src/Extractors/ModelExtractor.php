@@ -200,6 +200,8 @@ class ModelExtractor
 
             $isPrimary = $name === $model->getKeyName();
             $isServerFilled = $isPrimary
+                // The database computes it and refuses a value (#312).
+                || ($schemaColumn['generation'] ?? null) !== null
                 || $name === $model->getCreatedAtColumn()
                 || $name === $model->getUpdatedAtColumn()
                 || (method_exists($model, 'getDeletedAtColumn') && $name === $model->getDeletedAtColumn())
