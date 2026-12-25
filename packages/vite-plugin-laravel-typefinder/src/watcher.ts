@@ -16,6 +16,17 @@ export interface WatcherSpawnOptions {
 /** How long to wait for the rest of stderr once a process that failed to start has exited. */
 const STDERR_DRAIN_MS = 250;
 
+/** The protocol message a line holds; null when the line is anything else. */
+function parseMessage(line: string): IncomingMessage | null {
+    try {
+        const parsed: unknown = JSON.parse(line);
+
+        return typeof parsed === 'object' && parsed !== null && 'type' in parsed ? (parsed as IncomingMessage) : null;
+    } catch {
+        return null;
+    }
+}
+
 export class Watcher extends EventEmitter {
     readonly handshake: Handshake;
     private readonly child: ChildProcess;
@@ -89,32 +100,40 @@ export class Watcher extends EventEmitter {
 
         return new Promise<Watcher>((resolve, reject) => {
             let buffer = '';
+            // What the process prints besides the handshake, on either stream.
             // Held back until the start succeeds or fails: a failure is
             // reported with what the process said about it (#362).
-            let stderr = '';
+            let output = '';
 
             const onStderr = (chunk: Buffer | string) => {
-                stderr += String(chunk);
+                output += String(chunk);
             };
 
             const fail = (message: string) => {
                 child.stderr?.off('data', onStderr);
-                const output = stderr.trim();
-                reject(new Error(output === '' ? message : `${message}:\n${output}`));
+                const said = output.trim();
+                reject(new Error(said === '' ? message : `${message}:\n${said}`));
             };
 
             const onData = (chunk: Buffer | string) => {
                 buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-                const nl = buffer.indexOf('\n');
-                if (nl === -1) return;
-                const line = buffer.slice(0, nl);
-                buffer = buffer.slice(nl + 1);
+                let parsed: IncomingMessage | null = null;
+                // A PHP notice or an empty line can come before it (#363).
+                while (parsed === null) {
+                    const nl = buffer.indexOf('\n');
+                    if (nl === -1) return;
+                    const line = buffer.slice(0, nl);
+                    buffer = buffer.slice(nl + 1);
+                    parsed = parseMessage(line);
+                    if (parsed === null && line.trim() !== '') {
+                        output += `${line}\n`;
+                    }
+                }
                 clearTimeout(timer);
                 child.stdout?.off('data', onData);
                 child.off('exit', onExit);
 
                 try {
-                    const parsed = JSON.parse(line) as IncomingMessage;
                     if (parsed.type !== 'ready') {
                         throw new Error('expected ready, got ' + parsed.type);
                     }
@@ -125,8 +144,8 @@ export class Watcher extends EventEmitter {
                         opts.regenTimeoutMs ?? 120_000,
                     );
                     child.stderr?.off('data', onStderr);
-                    if (stderr.trim() !== '') {
-                        process.stderr.write(`[typefinder] ${stderr.trimEnd()}\n`);
+                    if (output.trim() !== '') {
+                        process.stderr.write(`[typefinder] ${output.trimEnd()}\n`);
                     }
                     if (buffer.length > 0) {
                         watcher.onStdout(buffer);
@@ -230,10 +249,8 @@ export class Watcher extends EventEmitter {
     }
 
     private handleLine(line: string): void {
-        let msg: IncomingMessage;
-        try {
-            msg = JSON.parse(line) as IncomingMessage;
-        } catch {
+        const msg = parseMessage(line);
+        if (msg === null) {
             process.stderr.write(`[typefinder] unparseable line: ${line}\n`);
             return;
         }
