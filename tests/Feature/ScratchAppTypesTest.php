@@ -4,59 +4,18 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use Closure;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Pentacore\Typefinder\Services\Generator;
 use Pentacore\Typefinder\Services\RegenResult;
-use Tests\TestCase;
+use Tests\ScratchAppTestCase;
 
 /**
  * Types generated from small apps written by each test: ordinary Laravel
  * code whose type was wrong or did not compile.
  */
-final class ScratchAppTypesTest extends TestCase
+final class ScratchAppTypesTest extends ScratchAppTestCase
 {
-    private string $root;
-
-    private string $namespace;
-
-    private Closure $autoload;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $id = str_replace('.', '', uniqid('', true));
-        $this->root = sys_get_temp_dir().'/typefinder-scratch-'.$id;
-        $this->namespace = 'Scratch'.$id;
-
-        $config = ['typefinder.output_path' => $this->root.'/out', 'typefinder.inertia.enabled' => true, 'typefinder.broadcasting.enabled' => true];
-        foreach (['models' => 'Models', 'enums' => 'Enums', 'requests' => 'Requests', 'resources' => 'Resources', 'inertia' => 'Controllers', 'broadcasting' => 'Events'] as $category => $directory) {
-            File::ensureDirectoryExists($this->root.'/'.$directory);
-            $config[sprintf('typefinder.%s.paths', $category)] = [$this->root.'/'.$directory];
-        }
-
-        config($config);
-        $this->app->useAppPath($this->root);
-
-        $this->autoload = function (string $class): void {
-            $file = $this->root.'/'.str_replace('\\', '/', substr($class, strlen($this->namespace) + 1)).'.php';
-            if (str_starts_with($class, $this->namespace.'\\') && is_file($file)) {
-                require_once $file;
-            }
-        };
-        spl_autoload_register($this->autoload);
-    }
-
-    protected function tearDown(): void
-    {
-        spl_autoload_unregister($this->autoload);
-        File::deleteDirectory($this->root);
-        @unlink(storage_path('framework/cache/typefinder/extractions.json'));
-        parent::tearDown();
-    }
-
     /** #308: `attributesToArray()` applies an accessor and then skips the cast. */
     public function test_a_column_with_an_accessor_has_the_accessors_type_when_read(): void
     {
@@ -463,41 +422,55 @@ final class ScratchAppTypesTest extends TestCase
             TS, $output);
     }
 
-    private function request(string $rules): string
+    /** An alias that another import has already is numbered. */
+    public function test_an_alias_that_is_taken_is_numbered(): void
     {
-        return "use Illuminate\Validation\Rule;\nclass __CLASS extends \Illuminate\Foundation\Http\FormRequest { public function rules(): array { return [{$rules}]; } }";
+        $this->write('Enums/Status', "enum Status: string { case On = 'on'; }");
+        $this->write('Enums/StatusEnum', "enum StatusEnum: string { case Off = 'off'; }");
+        $this->write('Requests/Status', $this->request(sprintf(
+            "'a' => ['required', Rule::enum(\\%1\$s\\Status::class)], 'b' => ['required', Rule::enum(\\%1\$s\\StatusEnum::class)]",
+            $this->namespace.'\\Enums',
+        )));
+
+        app(Generator::class)->generateFull();
+
+        $output = $this->generated('requests/Status');
+        $this->assertStringContainsString("import type { Status as StatusEnum2, StatusEnum } from '../enums';", $output);
+        $this->assertStringContainsString("  a: StatusEnum2;\n  b: StatusEnum;\n", $output);
     }
 
-    /** Write a class of the scratch app; `__CLASS` stands for its name. */
-    private function write(string $path, string $body): string
+    public function test_a_rule_class_name_is_left_as_written(): void
     {
-        $file = $this->root.'/'.$path.'.php';
-        File::ensureDirectoryExists(dirname($file));
-        File::put($file, sprintf(
-            "<?php\n\nnamespace %s\\%s;\n\n%s\n",
-            $this->namespace,
-            str_replace('/', '\\', dirname($path)),
-            str_replace('__CLASS', basename($path), $body),
-        ));
+        $this->write('Requests/Classy', $this->request("'a' => ['required', '\\\\App\\\\Rules\\\\Upper', 'Int']"));
 
-        return (string) realpath($file);
+        app(Generator::class)->generateFull();
+
+        $this->assertStringContainsString("  a: number;\n", $this->generated('requests/Classy'));
     }
 
-    private function generated(string $path): string
+    public function test_an_accessor_that_throws_on_a_blank_model_is_reported(): void
     {
-        return File::get(sprintf('%s/out/%s.d.ts', $this->root, $path));
-    }
+        Schema::create('scratch_invoices', function (Blueprint $table): void {
+            $table->integer('total');
+            $table->integer('due');
+        });
+        $this->write('Models/Invoice', <<<'PHP'
+            use Illuminate\Database\Eloquent\Casts\Attribute;
 
-    /** @return array<string, string> */
-    private function tree(): array
-    {
-        $tree = [];
-        foreach (File::allFiles($this->root.'/out') as $file) {
-            $tree[$file->getRelativePathname()] = $file->getContents();
-        }
+            class Invoice extends \Illuminate\Database\Eloquent\Model
+            {
+                protected $table = 'scratch_invoices';
+                protected function total(): Attribute { throw new \RuntimeException('no data'); }
+                /** @return Attribute<string, never> */
+                protected function due(): Attribute { throw new \RuntimeException('no data'); }
+            }
+            PHP);
 
-        ksort($tree);
+        $regenResult = app(Generator::class)->generateFull();
 
-        return $tree;
+        $this->assertStringContainsString("export type Invoice = {\n  total: number;\n  due: string;\n};", $this->generated('models/Invoice'));
+        $warnings = implode("\n", $regenResult->warnings);
+        $this->assertStringContainsString('Invoice.total: has an accessor', $warnings);
+        $this->assertStringNotContainsString('Invoice.due', $warnings);
     }
 }

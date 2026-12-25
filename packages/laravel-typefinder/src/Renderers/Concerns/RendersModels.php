@@ -15,7 +15,7 @@ use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
  *
  * Mixed into {@see TypeScriptRenderer};
  * relies on the host class's `resolveTypeString`, `resolveModelName`,
- * `resolveModelNames`, `renderRelationshipField`, and `FILE_HEADER`.
+ * `renderRelationshipField`, and `FILE_HEADER`.
  */
 trait RendersModels
 {
