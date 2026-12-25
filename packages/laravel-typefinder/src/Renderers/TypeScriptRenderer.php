@@ -180,6 +180,15 @@ class TypeScriptRenderer
     }
 
     /**
+     * The array of a type, which is parenthesised when it is a union, an
+     * intersection or a function: `("a"|"b")[]` (#328).
+     */
+    public static function arrayOf(string $type): string
+    {
+        return (self::hasTopLevelOperator($type) ? '('.$type.')' : $type).'[]';
+    }
+
+    /**
      * The import lines of a file, followed by a blank line, or '' for none.
      *
      * Names imported from the same module are merged into one statement
@@ -949,7 +958,7 @@ TS;
             if (array_key_exists('arrayOf', $type)) {
                 $itemType = $this->resolveTypeString($type['arrayOf'], false, $allEnums, $imports, $fromDir, $selfFqcn, $allModels, $allResources);
 
-                return (str_contains($itemType, ' | ') ? '('.$itemType.')' : $itemType).'[]';
+                return self::arrayOf($itemType);
             }
 
             if (array_key_exists('recordOf', $type)) {
