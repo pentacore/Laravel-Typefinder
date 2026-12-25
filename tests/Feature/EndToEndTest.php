@@ -472,7 +472,7 @@ PHP);
         $this->assertFileDoesNotExist($this->outputPath.'/resources/InvalidResource.d.ts');
 
         $adminContent = File::get($this->outputPath.'/resources/AdminUserResource.d.ts');
-        $this->assertStringContainsString("export type AdminUserResource = Omit<User, 'password'> & { roles: string[] };", $adminContent);
+        $this->assertStringContainsString("export type AdminUserResource = Omit<User, 'password' | 'roles'> & { roles: string[] };", $adminContent);
     }
 
     public function test_phpdoc_resources_rendered(): void
