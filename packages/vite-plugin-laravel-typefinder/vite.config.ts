@@ -16,7 +16,9 @@ export default defineConfig({
             fileName: 'index',
         },
         rolldownOptions: {
-            external: ['node:child_process', 'node:events', 'node:fs', 'node:path', 'node:stream', 'node:util', 'vite', 'rollup'],
+            // Every Node module: Vite replaces one that is not external with an
+            // empty browser stub, which only fails at runtime (#306).
+            external: [/^node:/, 'vite', 'rollup'],
         },
     },
     test: {
