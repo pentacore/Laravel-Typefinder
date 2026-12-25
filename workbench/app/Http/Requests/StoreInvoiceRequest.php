@@ -8,6 +8,7 @@ use Pentacore\Typefinder\Attributes\TypefinderOverrides;
 #[TypefinderOverrides([
     'attachment' => 'File | null',
     'amount' => 'number',
+    'post_status?' => 'PostStatus',
 ])]
 class StoreInvoiceRequest extends FormRequest
 {

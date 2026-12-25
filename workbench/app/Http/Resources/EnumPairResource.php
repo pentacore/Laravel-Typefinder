@@ -5,18 +5,17 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Enums\PostStatus;
-use App\Enums\PostTag;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Pentacore\Typefinder\Attributes\TypefinderResource;
 
 /**
  * Two enums from the same module: one merged import line (#214). The
- * generated output is linted in CI, which rejects duplicate imports.
+ * generated output is linted in CI, which rejects duplicate imports. One is a bare name (#297).
  */
 #[TypefinderResource(shape: [
     'status' => PostStatus::class,
-    'tag' => PostTag::class,
+    'tag' => 'PostTag',
 ])]
 class EnumPairResource extends JsonResource
 {

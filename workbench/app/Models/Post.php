@@ -9,7 +9,11 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Pentacore\Typefinder\Attributes\TypefinderOverrides;
 
-#[TypefinderOverrides(['metadata' => 'Record<string, string>'])]
+#[TypefinderOverrides([
+    'metadata' => 'Record<string, string>',
+    // A bare name is imported too (#299).
+    'tag_snapshot' => 'PostTag | null',
+])]
 class Post extends Model
 {
     protected $casts = [

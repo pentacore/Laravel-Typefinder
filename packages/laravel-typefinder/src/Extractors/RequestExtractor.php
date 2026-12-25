@@ -27,6 +27,7 @@ use Pentacore\Typefinder\Analysis\RequestStateBranches;
 use Pentacore\Typefinder\Attributes\TypefinderIgnore;
 use Pentacore\Typefinder\Attributes\TypefinderOverrides;
 use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
+use Pentacore\Typefinder\Resolvers\BareClassNames;
 use Pentacore\Typefinder\Resolvers\PhpDocReader;
 use Pentacore\Typefinder\Resolvers\PhpDocScope;
 use Pentacore\Typefinder\Resolvers\PhpDocTypeMapper;
@@ -188,13 +189,18 @@ class RequestExtractor
 
     private readonly PhpDocTypeMapper $phpDocTypeMapper;
 
+    private readonly BareClassNames $bareClassNames;
+
     /**
-     * @param  ?GeneratedClasses  $classes  the models, enums and resources a `@var` may name (discovered from config when null)
+     * @param  ?GeneratedClasses  $classes  the models, enums and resources a `@var` or override may name (discovered from config when null)
      */
     public function __construct(?GeneratedClasses $classes = null)
     {
         $this->phpDocReader = new PhpDocReader(static function (string $message): void {});
-        $this->phpDocTypeMapper = new PhpDocTypeMapper($classes ?? new GeneratedClasses, function (string $message): void {
+        $classes ??= new GeneratedClasses;
+        // A file in a request is the browser's, also in an app with a `File` model.
+        $this->bareClassNames = new BareClassNames($classes, ['File', 'Blob']);
+        $this->phpDocTypeMapper = new PhpDocTypeMapper($classes, function (string $message): void {
             $this->warnings[] = $message;
         });
     }
@@ -1634,6 +1640,6 @@ class RequestExtractor
             return [];
         }
 
-        return $attrs[0]->newInstance()->overrides;
+        return $this->bareClassNames->qualifyAll($attrs[0]->newInstance()->overrides, $reflectionClass->getName());
     }
 }
