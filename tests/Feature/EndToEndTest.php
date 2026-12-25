@@ -11,6 +11,7 @@ use App\Http\Resources\TagResource;
 use App\Http\Resources\UnmappableShapeResource;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
+use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
 use Pentacore\Typefinder\Services\Generator;
 use Tests\TestCase;
 
@@ -648,11 +649,21 @@ PHP);
         $this->artisan('typefinder:generate')->assertSuccessful();
 
         // Plant a file that the generator wouldn't produce
-        File::put($this->outputPath.'/models/StaleExtra.d.ts', '// stale');
+        File::put($this->outputPath.'/models/StaleExtra.d.ts', TypeScriptRenderer::FILE_HEADER.'// stale');
 
         $this->artisan('typefinder:generate', ['--check' => true])
             ->expectsOutputToContain('StaleExtra.d.ts')
             ->assertFailed();
+    }
+
+    public function test_check_mode_ignores_files_typefinder_did_not_generate(): void
+    {
+        $this->artisan('typefinder:generate')->assertSuccessful();
+
+        File::put($this->outputPath.'/models/Mine.ts', 'export const mine = 1;');
+
+        $this->artisan('typefinder:generate', ['--check' => true])->assertSuccessful();
+        $this->assertFileExists($this->outputPath.'/models/Mine.ts');
     }
 
     public function test_enum_emit_values_produces_ts_files_via_command(): void

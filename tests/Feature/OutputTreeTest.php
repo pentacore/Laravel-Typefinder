@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use Carbon\Carbon;
 use Illuminate\Support\Facades\File;
+use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
 use Pentacore\Typefinder\Services\OutputTree;
 use Tests\TestCase;
 
@@ -51,7 +52,7 @@ final class OutputTreeTest extends TestCase
     public function test_remove_deletes_a_file_and_records_it(): void
     {
         $outputTree = new OutputTree($this->root);
-        $outputTree->write('pages.d.ts', 'x');
+        $outputTree->write('pages.d.ts', TypeScriptRenderer::FILE_HEADER.'x');
         $outputTree->remove('pages.d.ts');
 
         $this->assertFileDoesNotExist($this->root.'/pages.d.ts');
@@ -70,7 +71,7 @@ final class OutputTreeTest extends TestCase
     {
         $outputTree = new OutputTree($this->root);
         $outputTree->write('enums/Kept.d.ts', 'a');
-        $outputTree->write('enums/Stale.d.ts', 'b');
+        $outputTree->write('enums/Stale.d.ts', TypeScriptRenderer::FILE_HEADER.'b');
         $outputTree->write('models/Other.d.ts', 'c');
 
         $outputTree->prune('enums', ['Kept.d.ts', 'index.d.ts']);
@@ -85,9 +86,9 @@ final class OutputTreeTest extends TestCase
     {
         $outputTree = new OutputTree($this->root);
         $outputTree->write('enums/Kept.d.ts', 'a');
-        $outputTree->write('enums/Stale.d.ts', 'b');
-        $outputTree->write('resources/Gone.d.ts', 'c');
-        $outputTree->write('pages.d.ts', 'd');
+        $outputTree->write('enums/Stale.d.ts', TypeScriptRenderer::FILE_HEADER.'b');
+        $outputTree->write('resources/Gone.d.ts', TypeScriptRenderer::FILE_HEADER.'c');
+        $outputTree->write('pages.d.ts', TypeScriptRenderer::FILE_HEADER.'d');
 
         $outputTree = new OutputTree($this->root);
         $outputTree->prune('enums', ['Kept.d.ts']);
@@ -101,11 +102,32 @@ final class OutputTreeTest extends TestCase
     public function test_remove_directory_deletes_its_files_and_the_directory(): void
     {
         $outputTree = new OutputTree($this->root);
-        $outputTree->write('enums/Status.d.ts', 'a');
-        $outputTree->write('enums/index.d.ts', 'b');
+        $outputTree->write('enums/Status.d.ts', TypeScriptRenderer::FILE_HEADER.'a');
+        $outputTree->write('enums/index.d.ts', TypeScriptRenderer::FILE_HEADER.'b');
 
         $outputTree->removeDirectory('enums');
 
         $this->assertDirectoryDoesNotExist($this->root.'/enums');
+    }
+
+    public function test_files_it_did_not_generate_are_kept(): void
+    {
+        $outputTree = new OutputTree($this->root);
+        $outputTree->write('models/Gone.d.ts', TypeScriptRenderer::FILE_HEADER.'a');
+        $outputTree->write('resources/Gone.d.ts', TypeScriptRenderer::FILE_HEADER.'b');
+
+        File::put($this->root.'/models/Mine.ts', 'export const mine = 1;');
+        File::put($this->root.'/resources/logo.svg', '<svg/>');
+        File::put($this->root.'/broadcasting.d.ts', 'export type Mine = string;');
+
+        $outputTree = new OutputTree($this->root);
+        $outputTree->prune('models', ['index.d.ts']);
+        $outputTree->removeDirectory('resources');
+        $outputTree->remove('broadcasting.d.ts');
+
+        $this->assertFileExists($this->root.'/models/Mine.ts');
+        $this->assertFileExists($this->root.'/resources/logo.svg');
+        $this->assertFileExists($this->root.'/broadcasting.d.ts');
+        $this->assertSame(['models/Gone.d.ts', 'resources/Gone.d.ts'], $outputTree->removed());
     }
 }

@@ -68,7 +68,7 @@ This copies `config/typefinder.php` into your application's `config/` directory.
 php artisan typefinder:generate
 ```
 
-Scans configured directories, resolves types, and writes `.d.ts` files to `output_path`. Only files whose content has changed are rewritten; stale generated files are pruned automatically. By default the `output_path` is added to your project `.gitignore` on first run (`gitignore_generated`), unless it is outside the project directory. The output of a category you disable is removed on the next run. Decide whether to commit the output before setting up CI; see [Using typefinder in CI](#using-typefinder-in-ci). Warnings from the run (unknown column types, skipped classes, and so on) are printed as `[typefinder] warning: …` lines.
+Scans configured directories, resolves types, and writes `.d.ts` files to `output_path`. Only files whose content has changed are rewritten; stale generated files are pruned automatically. Files without the generated header are never deleted, so your own files can sit next to the generated ones, but one with the name of a generated file (`index.d.ts`, `models/User.d.ts`) is overwritten. By default the `output_path` is added to your project `.gitignore` on first run (`gitignore_generated`), unless it is outside the project directory. The output of a category you disable is removed on the next run. Decide whether to commit the output before setting up CI; see [Using typefinder in CI](#using-typefinder-in-ci). Warnings from the run (unknown column types, skipped classes, and so on) are printed as `[typefinder] warning: …` lines.
 
 ### Flags
 

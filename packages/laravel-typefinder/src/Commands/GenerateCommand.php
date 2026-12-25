@@ -7,6 +7,7 @@ namespace Pentacore\Typefinder\Commands;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Pentacore\Typefinder\Services\Generator;
+use Pentacore\Typefinder\Services\OutputTree;
 use Pentacore\Typefinder\Support\ThrowableMessage;
 
 class GenerateCommand extends Command
@@ -358,8 +359,9 @@ class GenerateCommand extends Command
     /**
      * Compare a freshly-generated tree against the on-disk tree.
      * Returns a sorted list of relative paths that differ (either missing
-     * from disk or with different content). Extra files in $realPath that
-     * the generator did not produce are also reported.
+     * from disk or with different content). Generated files in $realPath that
+     * this run did not produce are also reported; files Typefinder did not
+     * write are not its concern.
      *
      * @return list<string>
      */
@@ -386,7 +388,7 @@ class GenerateCommand extends Command
         }
 
         foreach ($real as $rel) {
-            if (! in_array($rel, $generated, true)) {
+            if (! in_array($rel, $generated, true) && OutputTree::isGenerated($realPath.'/'.$rel)) {
                 $drift[] = $rel.' (stale on disk)';
             }
         }
