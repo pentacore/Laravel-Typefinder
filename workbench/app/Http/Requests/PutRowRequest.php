@@ -9,6 +9,8 @@ use Illuminate\Foundation\Http\FormRequest;
 /**
  * An `array` rule with `.*` rules accepts a list or a map with string keys;
  * a `@var` PHPDoc on the key picks one (#259).
+ *
+ * @phpstan-type Labels array<string, string>|null
  */
 class PutRowRequest extends FormRequest
 {
@@ -51,6 +53,28 @@ class PutRowRequest extends FormRequest
 
             'rows' => ['array'],
             'rows.*.id' => ['required', 'integer'],
+
+            // `null` in the type leaves the container as it is (#296).
+            /** @var array<string, string>|null */
+            'notes' => ['nullable', 'array'],
+            'notes.*' => ['string'],
+
+            /** @var ?array<string, string> */
+            'hints' => ['nullable', 'array'],
+            'hints.*' => ['string'],
+
+            /** @var null|list<int> */
+            'scores' => ['nullable', 'array'],
+            'scores.*' => ['integer'],
+
+            /** @var Labels */
+            'labels' => ['nullable', 'array'],
+            'labels.*' => ['string'],
+
+            // Members that disagree pick neither.
+            /** @var list<int>|array<string, int>|null */
+            'totals' => ['nullable', 'array'],
+            'totals.*' => ['integer'],
 
             // No rule of its own: nothing says it may be a map.
             'tags.*' => ['string'],
