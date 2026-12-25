@@ -283,7 +283,7 @@ final class Generator
             case 'requests':
                 $extractNested = (bool) config('typefinder.requests.extract_nested', false);
                 foreach ($entries as $request) {
-                    $files[$request['name']] = $this->typeScriptRenderer->renderRequest($request, $enums, $extractNested);
+                    $files[$request['name']] = $this->typeScriptRenderer->renderRequest($request, $enums, $extractNested, $models, $resources);
                 }
 
                 return [$files, count($files)];

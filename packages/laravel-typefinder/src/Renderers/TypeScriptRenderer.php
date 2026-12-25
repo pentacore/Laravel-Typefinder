@@ -45,6 +45,12 @@ class TypeScriptRenderer
     /** The request renderRequest() is rendering, named in its warnings. */
     private ?string $requestFqcn = null;
 
+    /** @var ?list<array> the models renderRequest() was given; null when not known */
+    private ?array $requestModels = null;
+
+    /** @var ?list<array> the resources renderRequest() was given; null when not known */
+    private ?array $requestResources = null;
+
     /**
      * Where warnings about the output go (a reference to a model, resource or
      * enum that gets no generated type is emitted as `unknown`). Setting it
@@ -524,15 +530,21 @@ class TypeScriptRenderer
      * type, then `{Name}Query` when the request has query-string parameters.
      *
      * @param  list<array>  $allEnums
+     * @param  ?list<array>  $allModels  null when not known: a model in an override is then imported unchecked
+     * @param  ?list<array>  $allResources  null when not known, as `$allModels`
      */
-    public function renderRequest(array $request, array $allEnums, bool $extractNested = false): string
+    public function renderRequest(array $request, array $allEnums, bool $extractNested = false, ?array $allModels = null, ?array $allResources = null): string
     {
         $this->requestFqcn = $request['fqcn'] ?? null;
+        $this->requestModels = $allModels;
+        $this->requestResources = $allResources;
 
         try {
             return $this->renderRequestType($request, $allEnums, $extractNested);
         } finally {
             $this->requestFqcn = null;
+            $this->requestModels = null;
+            $this->requestResources = null;
         }
     }
 
@@ -818,6 +830,8 @@ TS;
      *
      * @param  ?list<array>  $allEnums  null when the caller does not know them
      * @param  list<string>  $imports  (passed by reference)
+     * @param  ?list<array>  $allModels  null when the caller does not know them
+     * @param  ?list<array>  $allResources  null when the caller does not know them
      */
     protected function resolveTypeString(
         mixed $type,
@@ -827,11 +841,11 @@ TS;
         string $fromDir,
         ?string $selfFqcn = null,
         ?array $allModels = null,
+        ?array $allResources = null,
     ): string {
         if (is_string($type)) {
-            // Overrides (#[TypefinderOverrides]) may carry class-strings. The
-            // resources (and, for a request, the models) are not known here.
-            return $this->resolveClassString($type, $fromDir, $allModels, $allEnums, null, $imports, $selfFqcn);
+            // Overrides (#[TypefinderOverrides]) may carry class-strings.
+            return $this->resolveClassString($type, $fromDir, $allModels, $allEnums, $allResources, $imports, $selfFqcn);
         }
 
         if (is_array($type)) {
@@ -853,13 +867,13 @@ TS;
             }
 
             if (array_key_exists('arrayOf', $type)) {
-                $itemType = $this->resolveTypeString($type['arrayOf'], false, $allEnums, $imports, $fromDir, $selfFqcn, $allModels);
+                $itemType = $this->resolveTypeString($type['arrayOf'], false, $allEnums, $imports, $fromDir, $selfFqcn, $allModels, $allResources);
 
                 return (str_contains($itemType, ' | ') ? '('.$itemType.')' : $itemType).'[]';
             }
 
             if (array_key_exists('recordOf', $type)) {
-                return 'Record<string, '.$this->resolveTypeString($type['recordOf'], false, $allEnums, $imports, $fromDir, $selfFqcn, $allModels).'>';
+                return 'Record<string, '.$this->resolveTypeString($type['recordOf'], false, $allEnums, $imports, $fromDir, $selfFqcn, $allModels, $allResources).'>';
             }
 
             if (isset($type['in'])) {
@@ -873,7 +887,7 @@ TS;
                 // Alternatives may be structured (an enum, `in` values, an array of either).
                 $alternatives = [];
                 foreach ($type['anyOf'] as $alternative) {
-                    $alternatives[] = $this->resolveTypeString($alternative, false, $allEnums, $imports, $fromDir, $selfFqcn, $allModels);
+                    $alternatives[] = $this->resolveTypeString($alternative, false, $allEnums, $imports, $fromDir, $selfFqcn, $allModels, $allResources);
                 }
 
                 return implode(' | ', array_unique($alternatives));
@@ -1081,7 +1095,7 @@ TS;
         $isObjectArray = $field['type'] === 'object-array';
 
         if ($field['type'] !== 'object' && ! $isObjectArray || ! isset($field['children'])) {
-            $typeStr = $this->resolveTypeString($field['type'], $nullable, $allEnums, $imports, 'requests', $this->requestFqcn);
+            $typeStr = $this->resolveTypeString($field['type'], $nullable, $allEnums, $imports, 'requests', $this->requestFqcn, $this->requestModels, $this->requestResources);
             $lines[] = sprintf('%s%s%s: %s;', $prefix, $key, $optional, self::appendNullable($typeStr, $nullable));
 
             return;
