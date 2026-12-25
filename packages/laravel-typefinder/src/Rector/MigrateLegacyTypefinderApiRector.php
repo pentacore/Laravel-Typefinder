@@ -198,7 +198,23 @@ final class MigrateLegacyTypefinderApiRector extends AbstractRector
             return null;
         }
 
-        return $this->isConstant($stmts[0]->expr) ? $stmts[0]->expr : null;
+        return $this->isConstant($stmts[0]->expr) ? $this->withoutStatic($stmts[0]->expr) : null;
+    }
+
+    /** `static::X` as `self::X`: an attribute argument cannot use `static` (#347). */
+    private function withoutStatic(Expr $expr): Expr
+    {
+        $this->traverseNodesWithCallable($expr, static function (Node $node): ?Node {
+            if ($node instanceof ClassConstFetch && $node->class instanceof Node\Name && $node->class->toLowerString() === 'static') {
+                $node->class = new Node\Name('self');
+
+                return $node;
+            }
+
+            return null;
+        });
+
+        return $expr;
     }
 
     private function isConstant(Expr $expr): bool
