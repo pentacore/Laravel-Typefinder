@@ -174,7 +174,7 @@ Any other model with no generated type, such as a vendor model (`Laravel\Passkey
 
 Each model file also contains `{Model}Create` and `{Model}Update` companion types derived from the same metadata (unless you disable `emit_write_shapes` in config). Create shapes omit server-filled fields (primary key, timestamps) and make a column optional when it is nullable or has a default (a database default, or a non-null entry in the model's `$attributes`); Update shapes make every field optional and drop immutable columns.
 
-A fillable attribute that is no column is in both shapes when a class cast (a value object stored in several columns) or a mutator writes it, or a `#[TypefinderOverrides]` entry declares it. Its type is the override, else what the cast maps to or, for a mutator, the class-level `@property` tag, else `unknown` with a warning. It is required in the Create shape; list it in `#[TypefinderWriteShape(serverFilled: [...])]` to leave it out. Any other fillable name that is no column is left out with a warning.
+A fillable attribute that is no column is in both shapes when a class cast (a value object stored in several columns) or a mutator writes it, or a `#[TypefinderOverrides]` entry declares it. Its type is the override, else what the cast maps to or, for a mutator, the class-level `@property` tag, else `unknown` with a warning. A `@property` tag that includes `null` makes it nullable, and optional in Create. It is required in the Create shape; list it in `#[TypefinderWriteShape(serverFilled: [...])]` to leave it out. Any other fillable name that is no column is left out with a warning.
 
 ```typescript
 import type { PostStatus } from '../enums';
