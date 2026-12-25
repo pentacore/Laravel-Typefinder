@@ -1,3 +1,9 @@
+## [8.9.10](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.9...v8.9.10) (2026-12-25)
+
+### Bug Fixes
+
+* do not warn for a request-state value that a helper only passes to a rule ([#420](https://github.com/pentacore/Laravel-Typefinder/issues/420)) ([2b1d29e](https://github.com/pentacore/Laravel-Typefinder/commit/2b1d29e720036b27a5e1624fd7295b24c0d7c7a0))
+
 ## [8.9.9](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.8...v8.9.9) (2026-12-25)
 
 ### Bug Fixes
