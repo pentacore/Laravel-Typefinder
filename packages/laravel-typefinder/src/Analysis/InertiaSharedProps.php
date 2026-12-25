@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace Pentacore\Typefinder\Analysis;
 
+use Composer\Autoload\ClassLoader;
 use Pentacore\Typefinder\Resolvers\PhpDocReader;
 use Pentacore\Typefinder\Resolvers\PhpDocScope;
 use Pentacore\Typefinder\Resolvers\PhpDocTypeMapper;
 use Pentacore\Typefinder\Support\ClassNameResolver;
 use Pentacore\Typefinder\Support\GeneratedClasses;
 use Pentacore\Typefinder\Support\ParsedSource;
+use PhpParser\Node;
+use PhpParser\Node\Expr\StaticCall;
+use PhpParser\Node\Identifier;
+use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\ClassMethod;
+use PhpParser\NodeFinder;
 use PHPStan\PhpDocParser\Ast\PhpDoc\PhpDocNode;
 use PHPStan\PhpDocParser\Ast\Type\ArrayShapeNode;
 use PHPStan\PhpDocParser\Ast\Type\TypeNode;
@@ -24,7 +30,8 @@ use Symfony\Component\Finder\Finder;
 
 /**
  * The prop keys an app shares with every Inertia page: the literal keys any
- * return of `share()` or `shareOnce()` produces in classes extending `Inertia\Middleware`
+ * return of `share()` or `shareOnce()` produces in classes extending `Inertia\Middleware`,
+ * directly or through a class of the app
  * (`array_merge(parent::share($request), [...])`, `[...parent::share($request),
  * ...]`). Source is only parsed, never loaded, so Inertia need not be
  * installed. Unreadable or unparsable files contribute nothing.
@@ -33,7 +40,7 @@ final class InertiaSharedProps
 {
     private const string MIDDLEWARE = 'Inertia\\Middleware';
 
-    /** The methods whose keys the middleware shares; `shareOnce()` since Inertia 2.2 (#357). */
+    /** The methods whose keys the middleware shares (#357). */
     private const array METHODS = ['share', 'shareOnce'];
 
     /** In precedence order (PHPStan's own). */
@@ -51,7 +58,7 @@ final class InertiaSharedProps
     {
         $keys = [];
 
-        foreach (self::middleware($directory) as ['returns' => $returns]) {
+        foreach (array_merge(...self::middleware($directory)) as ['returns' => $returns]) {
             foreach ($returns as $returned) {
                 foreach ($returned->keys() as ['key' => $key]) {
                     $keys[$key] = true;
@@ -79,23 +86,85 @@ final class InertiaSharedProps
     public static function shape(string $directory, ?callable $onWarn = null, ?GeneratedClasses $generatedClasses = null): array
     {
         $mapper = new PhpDocTypeMapper($generatedClasses ?? new GeneratedClasses, $onWarn);
-        /** @var array<string, array{name: string, type: array<string, mixed>, optional: bool}> $fields */
-        $fields = ['errors' => self::ERRORS];
+        $documented = [];
+        $sets = [];
 
-        foreach (self::middleware($directory) as ['class' => $class, 'source' => $source, 'method' => $method, 'returns' => $returns]) {
-            $documented = self::documented($class, $source, $method, $mapper);
+        foreach (self::middleware($directory) as $methods) {
+            $fields = ['errors' => self::ERRORS];
 
-            foreach (self::codeKeys($returns) as $key => $optional) {
-                $key = (string) $key;
-                $fields[$key] = ['name' => $key, 'type' => $documented[$key]['type'] ?? ($fields[$key]['type'] ?? self::nestedType($documented, $key) ?? self::UNKNOWN), 'optional' => $optional || ($documented[$key]['optional'] ?? false)];
+            foreach ($methods as ['class' => $class, 'source' => $source, 'method' => $method, 'returns' => $returns]) {
+                // Once per method, as the middlewares that extend a class all run its.
+                $doc = $documented[$class.'::'.$method->name] ??= self::documented($class, $source, $method, $mapper);
+                $fields = self::withReturned($fields, $returns, $doc);
             }
 
-            foreach ($documented as $key => $field) {
-                $fields[$key] ??= $field;
-            }
+            $sets[] = $fields;
         }
 
-        return ['kind' => 'object', 'fields' => DottedProps::nest(array_values($fields)), 'open' => false];
+        return ['kind' => 'object', 'fields' => DottedProps::nest(array_values(self::merged($sets))), 'open' => false];
+    }
+
+    /**
+     * $fields with the keys one method returns or documents.
+     *
+     * @param  array<string, array{name: string, type: array<string, mixed>, optional: bool}>  $fields
+     * @param  list<ReturnedArray>  $returns
+     * @param  array<string, array{name: string, type: array<string, mixed>, optional: bool}>  $documented
+     * @return array<string, array{name: string, type: array<string, mixed>, optional: bool}>
+     */
+    private static function withReturned(array $fields, array $returns, array $documented): array
+    {
+        foreach (self::codeKeys($returns) as $key => $optional) {
+            $key = (string) $key;
+            $fields[$key] = [
+                'name' => $key,
+                'type' => $documented[$key]['type'] ?? $fields[$key]['type'] ?? self::nestedType($documented, $key) ?? self::UNKNOWN,
+                'optional' => ($fields[$key]['optional'] ?? true) && ($optional || ($documented[$key]['optional'] ?? false)),
+            ];
+        }
+
+        foreach ($documented as $key => $field) {
+            // A key of a parent class, which may have no doc there.
+            $fields[$key] = ['type' => ($fields[$key]['type'] ?? self::UNKNOWN) === self::UNKNOWN ? $field['type'] : $fields[$key]['type']] + ($fields[$key] ?? $field);
+        }
+
+        return $fields;
+    }
+
+    /**
+     * The props of every middleware as one set. A page gets those of the one
+     * middleware its route has, so a key that another lacks is optional (#359).
+     *
+     * @param  list<array<string, array{name: string, type: array<string, mixed>, optional: bool}>>  $sets
+     * @return array<string, array{name: string, type: array<string, mixed>, optional: bool}>
+     */
+    private static function merged(array $sets): array
+    {
+        $merged = ['errors' => self::ERRORS];
+
+        foreach (array_keys(array_merge(...$sets)) as $key) {
+            $key = (string) $key;
+            $fields = array_column($sets, $key);
+            $types = [];
+
+            foreach ($fields as $field) {
+                if ($field['type'] !== self::UNKNOWN && ! in_array($field['type'], $types, true)) {
+                    $types[] = $field['type'];
+                }
+            }
+
+            $merged[$key] = [
+                'name' => $key,
+                'type' => match (count($types)) {
+                    0 => self::UNKNOWN,
+                    1 => $types[0],
+                    default => ['kind' => 'union', 'of' => $types],
+                },
+                'optional' => count($fields) < count($sets) || array_any($fields, static fn (array $field): bool => $field['optional']),
+            ];
+        }
+
+        return $merged;
     }
 
     /**
@@ -198,9 +267,11 @@ final class InertiaSharedProps
     }
 
     /**
-     * The `share()` and `shareOnce()` of every `Inertia\Middleware` subclass in $directory.
+     * The `share()` and `shareOnce()` that run for each concrete
+     * `Inertia\Middleware` subclass in $directory, those of a parent class
+     * before the ones that add to them.
      *
-     * @return list<array{class: string, source: ParsedSource, method: ClassMethod, returns: list<ReturnedArray>}>
+     * @return list<list<array{class: string, source: ParsedSource, method: ClassMethod, returns: list<ReturnedArray>}>>
      */
     private static function middleware(string $directory): array
     {
@@ -208,27 +279,101 @@ final class InertiaSharedProps
             return [];
         }
 
-        $reader = new ReturnedArrayReader(KeyDriftDetector::INERTIA_WRAPPERS);
-        $found = [];
+        /** @var array<string, ParsedSource> $sources */
+        $sources = [];
+        $classes = [];
 
         foreach (Finder::create()->files()->in($directory)->name('*.php')->sortByName() as $file) {
             $path = $file->getRealPath() ?: $file->getPathname();
             $class = ClassNameResolver::fromFile($path);
             $source = $class === null ? null : ParsedSource::forFile($path);
 
-            if ($class === null || ! $source instanceof ParsedSource || strcasecmp((string) $source->parentName($class), self::MIDDLEWARE) !== 0) {
-                continue;
-            }
-
-            foreach (self::METHODS as $name) {
-                $method = $source->methodNode($class, $name);
-
-                if ($method instanceof ClassMethod) {
-                    $found[] = ['class' => $class, 'source' => $source, 'method' => $method, 'returns' => $reader->returns($method)];
-                }
+            if ($class !== null && $source instanceof ParsedSource) {
+                $sources[strtolower($class)] = $source;
+                $classes[] = $class;
             }
         }
 
+        $reader = new ReturnedArrayReader(KeyDriftDetector::INERTIA_WRAPPERS);
+        $found = [];
+
+        foreach ($classes as $class) {
+            $lineage = $sources[strtolower($class)]->isAbstract($class) ? null : self::lineage($class, $sources);
+
+            if ($lineage === null) {
+                continue;
+            }
+
+            $methods = [];
+
+            foreach (self::METHODS as $name) {
+                $called = [];
+
+                foreach ($lineage as $ancestor => $declaredIn) {
+                    $method = $declaredIn->methodNode($ancestor, $name);
+
+                    if ($method instanceof ClassMethod) {
+                        array_unshift($called, ['class' => $ancestor, 'source' => $declaredIn, 'method' => $method, 'returns' => $reader->returns($method)]);
+
+                        if (! self::callsParent($method)) {
+                            break;
+                        }
+                    }
+                }
+
+                array_push($methods, ...$called);
+            }
+
+            $found[] = $methods;
+        }
+
         return $found;
+    }
+
+    /**
+     * A class and the app classes it extends, up to Inertia's middleware;
+     * null when it does not extend that. A parent outside the directory is
+     * found with Composer's autoloader and only parsed too (#358).
+     *
+     * @param  array<string, ParsedSource>  $sources  by lower-case class name
+     * @return ?array<string, ParsedSource> by class name, the class itself first
+     */
+    private static function lineage(string $class, array $sources): ?array
+    {
+        $lineage = [];
+
+        while (strcasecmp($class, self::MIDDLEWARE) !== 0) {
+            $source = $sources[strtolower($class)] ?? self::composerSource($class);
+            $parent = $source?->parentName($class);
+
+            if ($parent === null || isset($lineage[$class])) {
+                return null;
+            }
+
+            $lineage[$class] = $source;
+            $class = $parent;
+        }
+
+        return $lineage;
+    }
+
+    private static function composerSource(string $class): ?ParsedSource
+    {
+        foreach (ClassLoader::getRegisteredLoaders() as $loader) {
+            $file = $loader->findFile($class);
+
+            if ($file !== false) {
+                return ParsedSource::forFile($file);
+            }
+        }
+
+        return null;
+    }
+
+    private static function callsParent(ClassMethod $method): bool
+    {
+        return new NodeFinder()->findFirst($method, static fn (Node $node): bool => $node instanceof StaticCall
+            && $node->class instanceof Name && $node->class->toLowerString() === 'parent'
+            && $node->name instanceof Identifier && $node->name->toLowerString() === $method->name->toLowerString()) instanceof Node;
     }
 }
