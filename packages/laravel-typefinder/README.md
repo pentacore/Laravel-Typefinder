@@ -645,7 +645,7 @@ Type values in `TypefinderOverrides`, `TypefinderResource` (`shape` and `extend`
 ])]
 ```
 
-Class names that are none of these are written as-is.
+A bare name works too: `'status' => 'Status | null'` is resolved through the file's imports, else as the one generated type of that name, and imported. In a form request's overrides, `File` and `Blob` are always the browser's types; write `File::class` for a model of that name. Class names that are none of these are written as-is.
 
 ## Custom casts
 

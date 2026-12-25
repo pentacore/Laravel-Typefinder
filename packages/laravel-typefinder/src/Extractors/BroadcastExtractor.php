@@ -20,6 +20,7 @@ use Pentacore\Typefinder\Analysis\ReturnedArrayReader;
 use Pentacore\Typefinder\Attributes\TypefinderBroadcast;
 use Pentacore\Typefinder\Attributes\TypefinderIgnore;
 use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
+use Pentacore\Typefinder\Resolvers\BareClassNames;
 use Pentacore\Typefinder\Resolvers\PhpDocReader;
 use Pentacore\Typefinder\Resolvers\PhpDocScope;
 use Pentacore\Typefinder\Resolvers\PhpDocTypeMapper;
@@ -59,10 +60,12 @@ class BroadcastExtractor
 
     private readonly PhpDocTypeMapper $phpDocTypeMapper;
 
+    private readonly BareClassNames $bareClassNames;
+
     /**
      * @param  null|callable(string): void  $onWarn  Receives warnings about payload
      *                                               entries typed `unknown`.
-     * @param  ?GeneratedClasses  $classes  the models, enums and resources a PHPDoc payload shape may name
+     * @param  ?GeneratedClasses  $classes  the models, enums and resources a payload type may name
      *                                      (discovered from config when null)
      */
     public function __construct(?callable $onWarn = null, ?GeneratedClasses $classes = null)
@@ -72,7 +75,9 @@ class BroadcastExtractor
             $this->warnings[] = $warning;
         };
         $this->phpDocReader = new PhpDocReader($collect);
-        $this->phpDocTypeMapper = new PhpDocTypeMapper($classes ?? new GeneratedClasses, $collect);
+        $classes ??= new GeneratedClasses;
+        $this->phpDocTypeMapper = new PhpDocTypeMapper($classes, $collect);
+        $this->bareClassNames = new BareClassNames($classes);
     }
 
     /**
@@ -119,7 +124,7 @@ class BroadcastExtractor
         }
 
         $payload = $attribute instanceof TypefinderBroadcast && $attribute->payload !== []
-            ? $attribute->payload
+            ? $this->bareClassNames->qualifyAll($attribute->payload, $eventClass)
             : $this->resolvePayload($instance, $reflectionClass);
 
         if ($this->onWarn instanceof Closure) {

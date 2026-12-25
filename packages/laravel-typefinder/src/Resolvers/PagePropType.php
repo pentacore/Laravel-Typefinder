@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Pentacore\Typefinder\Resolvers;
 
 use Closure;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\Resources\Json\JsonResource;
 use Pentacore\Typefinder\Renderers\TypeScriptRenderer;
 use Pentacore\Typefinder\Support\GeneratedClasses;
 use PHPStan\PhpDocParser\Ast\AbstractNodeVisitor;
@@ -58,6 +56,8 @@ final class PagePropType
 
     private readonly PhpDocTypeMapper $phpDocTypeMapper;
 
+    private readonly BareClassNames $bareClassNames;
+
     private readonly PhpDocReader $phpDocReader;
 
     private readonly TypeScriptRenderer $typeScriptRenderer;
@@ -71,10 +71,11 @@ final class PagePropType
     /**
      * @param  null|callable(string): void  $onWarn
      */
-    public function __construct(private readonly GeneratedClasses $classes, ?callable $onWarn = null)
+    public function __construct(GeneratedClasses $classes, ?callable $onWarn = null)
     {
         $this->onWarn = $onWarn === null ? static function (string $message): void {} : $onWarn(...);
-        $this->phpDocTypeMapper = new PhpDocTypeMapper($this->classes, $this->onWarn);
+        $this->phpDocTypeMapper = new PhpDocTypeMapper($classes, $this->onWarn);
+        $this->bareClassNames = new BareClassNames($classes);
         $this->phpDocReader = new PhpDocReader($this->onWarn);
         $this->typeScriptRenderer = new TypeScriptRenderer;
     }
@@ -96,14 +97,14 @@ final class PagePropType
 
         if (! $node instanceof TypeNode || ! $scope instanceof PhpDocScope) {
             return $this->isBalanced($trimmed)
-                ? $this->qualified($type, $scope)
+                ? $this->bareClassNames->qualify($type, $scope)
                 : $this->unknown($origin, sprintf('"%s" is no valid type (unbalanced brackets or quotes)', $trimmed));
         }
 
         [$phpDoc, $typeScript] = $this->syntaxOf($node, $scope);
 
         if (! $phpDoc) {
-            return $this->qualified($type, $scope);
+            return $this->bareClassNames->qualify($type, $scope);
         }
 
         if ($typeScript) {
@@ -242,52 +243,6 @@ final class PagePropType
             },
             $type,
         );
-    }
-
-    /**
-     * The TypeScript or class-string type with each bare model, enum or
-     * resource name fully qualified, so the renderer imports it (#278):
-     * `TeamResource` is resolved through the controller's imports, else
-     * matched against the one generated class of that name. Quoted text,
-     * object keys and every other name are kept.
-     */
-    private function qualified(string $type, ?PhpDocScope $scope): string
-    {
-        return (string) preg_replace_callback(
-            '/([\'"`])(?:\\\\.|(?!\1).)*\1|(?<![\\\\\w$.])[A-Za-z_]\w*(?![\w\\\\]|\s*\??:)/s',
-            function (array $match) use ($scope): string {
-                if (isset($match[1])) {
-                    return $match[0];
-                }
-
-                $fqcn = $this->generatedClass($match[0], $scope);
-
-                return $fqcn === null ? $match[0] : '\\'.$fqcn;
-            },
-            $type,
-        );
-    }
-
-    /**
-     * The model, enum or resource a bare name stands for, or null.
-     */
-    private function generatedClass(string $name, ?PhpDocScope $scope): ?string
-    {
-        if (in_array($name, self::SHARED_KEYWORDS, true)) {
-            return null;
-        }
-
-        $fqcn = $scope?->resolveName($name);
-
-        try {
-            if ($fqcn !== null && (enum_exists($fqcn) || (class_exists($fqcn) && (is_subclass_of($fqcn, Model::class) || is_subclass_of($fqcn, JsonResource::class))))) {
-                return $fqcn;
-            }
-        } catch (Throwable) {
-            // A class file that fails to load is no class here either.
-        }
-
-        return $this->classes->named($name);
     }
 
     /**

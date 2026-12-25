@@ -160,6 +160,8 @@ final class FileExtractor
             new ColumnTypeResolver,
             new CastTypeResolver((array) config('typefinder.casts.type_map', []), $this->typefinderRegistry),
             $this->warn,
+            // The other models are still being extracted, so they are discovered from config.
+            new GeneratedClasses(enums: $this->generatedClasses('enums')),
         );
 
         return $this->modelExtractor->isEmittable($class) ? $this->modelExtractor->extract($class) : null;
