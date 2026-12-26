@@ -1,3 +1,9 @@
+## [8.9.12](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.11...v8.9.12) (2026-12-26)
+
+### Bug Fixes
+
+* do not warn for request state a static helper of another class only passes to a rule ([#426](https://github.com/pentacore/Laravel-Typefinder/issues/426)) ([e2f59fd](https://github.com/pentacore/Laravel-Typefinder/commit/e2f59fdfe991ffb911864f3b5a81938181748662))
+
 ## [8.9.11](https://github.com/pentacore/Laravel-Typefinder/compare/v8.9.10...v8.9.11) (2026-12-25)
 
 ### Bug Fixes
