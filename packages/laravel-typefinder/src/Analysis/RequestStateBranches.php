@@ -57,7 +57,7 @@ use ReflectionClass;
  * `->only()` / `->except()`, which narrow an enum rule, and the parameters of
  * a rule like `in:`. The same goes for a value that is only passed on to such
  * a place, by a local variable or by a helper method it is an argument of
- * (#420).
+ * (#420), also a static one of another class (#426).
  *
  * Reports only branches in the `rules()` method itself. Never evaluates
  * anything.
@@ -206,7 +206,7 @@ final class RequestStateBranches
         $calls = $finder->find($stmts, static fn (Node $node): bool => ($node instanceof MethodCall || $node instanceof StaticCall) && $node->name instanceof Identifier && ! $node->isFirstClassCallable());
 
         foreach ($calls as $call) {
-            $target = QueryRuleKeys::calledClass($call, $class, $owner);
+            $target = QueryRuleKeys::calledClass($call, $class, $owner) ?? self::staticHelperClass($call);
 
             foreach ($target instanceof ReflectionClass ? $call->getArgs() : [] as $position => $arg) {
                 // A variable assigned in the argument can be used after the call.
@@ -372,6 +372,25 @@ final class RequestStateBranches
         $isA = static fn (string $type): bool => is_a($class, $type, true);
 
         return array_any(self::CUSTOM_RULES, $isA) && ! array_any(self::TYPED_RULES, $isA);
+    }
+
+    /**
+     * The other class a static helper is called on (`PostRules::owned($id)`,
+     * #426).
+     *
+     * @return ?ReflectionClass<object>
+     */
+    private static function staticHelperClass(MethodCall|StaticCall $call): ?ReflectionClass
+    {
+        if (! $call instanceof StaticCall || ! $call->class instanceof Name || $call->class->isSpecialClassName() || ! class_exists($call->class->toString())) {
+            return null;
+        }
+
+        $class = new ReflectionClass($call->class->toString());
+        $name = $call->name instanceof Identifier ? $call->name->toString() : '';
+
+        // An instance method named by its class runs on the caller's `$this`.
+        return $class->hasMethod($name) && $class->getMethod($name)->isStatic() ? $class : null;
     }
 
     /**
