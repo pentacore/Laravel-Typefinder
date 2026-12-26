@@ -7,12 +7,15 @@ namespace Tests\Feature;
 use Illuminate\Contracts\Validation\ParameterizedRule;
 use Pentacore\Typefinder\Services\Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Fixtures\Rules\MoreSharedRules;
+use Tests\Fixtures\Rules\SharedRules;
 use Tests\ScratchAppTestCase;
 
 /**
  * A request-state branch whose value only configures a rule: passed on to a
  * rule object by a helper or a local variable (#420), the parameter of a
- * string rule (#422), an argument of a custom rule (#423).
+ * string rule (#422), an argument of a custom rule (#423), an argument of a
+ * static helper of another class (#426).
  */
 final class RuleHelperArgumentTest extends ScratchAppTestCase
 {
@@ -27,6 +30,8 @@ final class RuleHelperArgumentTest extends ScratchAppTestCase
     /** @return iterable<string, array{string, string}> */
     public static function harmless(): iterable
     {
+        $shared = '\\'.SharedRules::class;
+        $more = '\\'.MoreSharedRules::class;
         $email = 'function email(?int $id): array { return ["required", "email", Rule::unique("t")->ignore($id)]; }';
 
         yield 'helper' => ['return ["a" => $this->email('.self::ID.')];', 'private '.$email];
@@ -51,6 +56,9 @@ final class RuleHelperArgumentTest extends ScratchAppTestCase
 
         yield 'custom rule' => ['return ["a" => ["string", new \Tests\Fixtures\Rules\FreeEmail('.self::ID.')]];', ''];
         yield 'custom rule in a helper' => ['return ["a" => $this->email('.self::ID.')];', 'private function email(?int $id): array { return ["string", new \Tests\Fixtures\Rules\FreeEmail($id)]; }'];
+        yield 'static helper of another class' => ['return ["a" => '.$shared.'::owned('.self::ID.')];', ''];
+        yield 'static helper of another class, spread' => ['$user = $user instanceof \stdClass ? $user : null; return ["b" => ["string"], ...'.$shared.'::fields($user?->id)];', ''];
+        yield 'static helper inherited by another class' => ['return ["a" => '.$more.'::owned('.self::ID.')];', ''];
         yield 'rule of the older contract' => ['return ["a" => ["string", new \Illuminate\Validation\Rules\Can("edit", ['.self::ID.'])]];', ''];
     }
 
@@ -63,6 +71,8 @@ final class RuleHelperArgumentTest extends ScratchAppTestCase
     /** @return iterable<string, array{string, string}> */
     public static function choosing(): iterable
     {
+        $shared = '\\'.SharedRules::class;
+        $more = '\\'.MoreSharedRules::class;
         $call = 'return $this->pick('.self::ID.');';
 
         yield 'condition in the helper' => [$call, 'private function pick(?int $id): array { return $id ? ["a" => "string"] : []; }'];
@@ -72,6 +82,12 @@ final class RuleHelperArgumentTest extends ScratchAppTestCase
         yield 'variadic' => [$call, 'private function pick(?int ...$ids): array { return ["a" => [Rule::unique("t")->ignore($ids[0])]]; }'];
         yield 'recursive helper' => [$call, 'private function pick(?int $id, int $n = 0): array { return $n > 0 ? ["a" => "string"] : $this->pick($id, 1); }'];
         yield 'enum cases' => [$call, 'private function pick(?int $id): array { return ["a" => [Rule::enum(\Pentacore\None::class)->only($id)]]; }'];
+        yield 'condition in a static helper of another class' => ['return '.$shared.'::pick('.self::ID.');', ''];
+        yield 'condition in a static helper another class overrides' => ['return '.$more.'::fields('.self::ID.');', ''];
+        yield 'values of in in a static helper of another class' => ['return ["a" => '.$shared.'::oneOf($user ? "x,y" : "x")];', ''];
+        yield 'static method another class does not declare' => ['return ["a" => '.$shared.'::missing('.self::ID.')];', ''];
+        yield 'condition of Rule::when()' => ['return ["a" => ["string", Rule::when($user ? true : false, ["integer"])]];', ''];
+        yield 'values of Rule::in()' => ['return ["a" => [Rule::in($user ? ["x"] : ["y"])]];', ''];
         yield 'method of another object' => ['return app("config")->get('.self::ID.', []);', ''];
         yield 'assigned in the argument' => ['$r = ["a" => $this->email($u = $user ? 1 : null)]; if ($u) { $r["b"] = "string"; } return $r;', 'private function email(?int $id): array { return [Rule::unique("t")->ignore($id)]; }'];
         yield 'assigned in a condition' => ['if ($u = $this->user()) { return ["a" => "string"]; } return [];', ''];
